@@ -3,7 +3,7 @@ import {
   MAX_PRODUCT_IMAGE_BYTES,
   PRODUCT_IMAGE_MIME_TYPES,
   PRODUCT_IMAGES_BUCKET,
-} from "../src/server/storage/product-images";
+} from "../src/server/modules/storage/product-images";
 
 async function main() {
   const supabase = createSupabaseAdminClient();

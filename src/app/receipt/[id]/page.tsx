@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/server/db";
 import { notFound, redirect } from "next/navigation";
-import { ReceiptClient } from "./receipt-client";
+import { ReceiptClient } from "@/features/receipt";
 
 export default async function ReceiptPage({
   params,

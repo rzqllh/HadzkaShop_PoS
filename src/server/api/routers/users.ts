@@ -9,7 +9,7 @@ import {
   updateUserEmailWithDatabase,
   updateUserPassword,
   updateUserProfileWithDatabase,
-} from "@/server/users/service";
+} from "@/server/modules/users/service";
 
 function userMutationError(error: unknown): never {
   throw new TRPCError({

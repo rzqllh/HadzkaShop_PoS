@@ -1,7 +1,7 @@
 import { google } from '@ai-sdk/google';
 import { generateObject } from 'ai';
 import { z } from 'zod';
-import { prisma } from '@/lib/prisma';
+import { prisma } from '@/server/db';
 import { auth } from '@/auth';
 
 export const maxDuration = 60;

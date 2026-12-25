@@ -4,7 +4,7 @@ import { useState, Suspense } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { createClient } from "@/lib/client";
-import { AuthContainer } from "@/components/auth/AuthContainer";
+import { AuthContainer } from "@/features/auth";
 
 function ForgotPasswordForm() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

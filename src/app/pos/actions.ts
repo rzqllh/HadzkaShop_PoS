@@ -1,19 +1,19 @@
 "use server";
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { checkoutWithDatabase } from "@/server/checkout/service";
-import type { CheckoutInput } from "@/server/checkout/input";
+import { prisma } from "@/server/db";
+import { checkoutWithDatabase } from "@/server/modules/checkout/service";
+import type { CheckoutInput } from "@/server/modules/checkout/input";
 import { qrisEnabled } from "@/server/config/features";
 import {
   createMidtransClientFromEnv,
   MidtransHttpError,
-} from "@/server/payments/midtrans/client";
+} from "@/server/modules/payments/midtrans/client";
 import {
   applyMidtransStatus,
   markPaymentCreationFailed,
   markPaymentPending,
-} from "@/server/payments/midtrans/transitions";
+} from "@/server/modules/payments/midtrans/transitions";
 
 type CheckoutActionResult = {
   success: boolean;

@@ -8,7 +8,7 @@ import {
   PRODUCT_IMAGES_BUCKET,
   canUploadProductImage,
   validateProductImage,
-} from "@/server/storage/product-images";
+} from "@/server/modules/storage/product-images";
 
 export async function POST(request: Request) {
   const session = await auth();

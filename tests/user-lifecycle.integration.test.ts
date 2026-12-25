@@ -11,7 +11,7 @@ import {
   deactivateUserWithDatabase,
   updateUserProfileWithDatabase,
   type AuthAdminGateway,
-} from "../src/server/users/service";
+} from "../src/server/modules/users/service";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 

@@ -6,7 +6,7 @@ import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 
-import { resolveAppIdentity } from "../src/server/auth/identity";
+import { resolveAppIdentity } from "../src/server/modules/auth/identity";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 

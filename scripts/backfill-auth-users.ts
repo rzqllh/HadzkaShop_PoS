@@ -1,6 +1,6 @@
-import { prisma } from "../src/lib/prisma";
+import { prisma } from "../src/server/db";
 import { createSupabaseAdminClient } from "../src/lib/supabase-admin";
-import { normalizeEmail } from "../src/server/users/service";
+import { normalizeEmail } from "../src/server/modules/users/service";
 
 async function listAllAuthUsers() {
   const admin = createSupabaseAdminClient().auth.admin;

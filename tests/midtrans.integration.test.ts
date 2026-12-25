@@ -6,14 +6,14 @@ import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 
-import { checkoutWithDatabase } from "../src/server/checkout/service";
+import { checkoutWithDatabase } from "../src/server/modules/checkout/service";
 import {
   applyMidtransStatus,
   markPaymentCreationFailed,
   markPaymentPending,
-} from "../src/server/payments/midtrans/transitions";
-import { notificationSignature } from "../src/server/payments/midtrans/client";
-import { processMidtransNotification } from "../src/server/payments/midtrans/webhook";
+} from "../src/server/modules/payments/midtrans/transitions";
+import { notificationSignature } from "../src/server/modules/payments/midtrans/client";
+import { processMidtransNotification } from "../src/server/modules/payments/midtrans/webhook";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 

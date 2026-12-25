@@ -1,5 +1,5 @@
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/server/db";
 import { redirect } from "next/navigation";
 import { POSTerminal } from "./pos-terminal";
 import { qrisDisabledReason, qrisEnabled } from "@/server/config/features";

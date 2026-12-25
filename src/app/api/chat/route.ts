@@ -1,9 +1,9 @@
 import { google } from '@ai-sdk/google';
 import { streamText, tool, convertToModelMessages } from 'ai';
 import { z } from 'zod';
-import { prisma } from '@/lib/prisma';
+import { prisma } from '@/server/db';
 import { auth } from '@/auth';
-import { adjustInventory } from '@/server/inventory/service';
+import { adjustInventory } from '@/server/modules/inventory/service';
 
 export const maxDuration = 60;
 

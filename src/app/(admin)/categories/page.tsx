@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { CategoriesClient } from "./categories-client";
+import { CategoriesClient } from "@/features/categories";
 import { api, HydrateClient } from "@/trpc/server";
 
 export default async function CategoriesPage() {

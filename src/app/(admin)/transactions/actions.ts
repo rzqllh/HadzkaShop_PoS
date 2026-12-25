@@ -1,11 +1,11 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/server/db";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
-import { voidCashTransactionWithDatabase } from "@/server/transactions/void";
-import { createMidtransClientFromEnv } from "@/server/payments/midtrans/client";
-import { applyMidtransStatus } from "@/server/payments/midtrans/transitions";
+import { voidCashTransactionWithDatabase } from "@/server/modules/transactions/void";
+import { createMidtransClientFromEnv } from "@/server/modules/payments/midtrans/client";
+import { applyMidtransStatus } from "@/server/modules/payments/midtrans/transitions";
 
 export async function voidTransaction(transactionId: string) {
   const session = await auth();

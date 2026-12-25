@@ -4,8 +4,8 @@ import { TRPCError } from "@trpc/server";
 import {
   adjustInventory,
   adjustInventoryInTransaction,
-} from "@/server/inventory/service";
-import { isProductImageUrlForShop } from "@/server/storage/product-images";
+} from "@/server/modules/inventory/service";
+import { isProductImageUrlForShop } from "@/server/modules/storage/product-images";
 
 function validateImageUrl(imageUrl: string | null | undefined, shopId: string) {
   if (!imageUrl) return null;

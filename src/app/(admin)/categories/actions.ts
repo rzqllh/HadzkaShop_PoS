@@ -1,14 +1,11 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/server/db";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
-import { z } from "zod";
+import { categoryRepository, categoryService, categoryFormSchema } from "@/server/modules/categories";
 
-const CategorySchema = z.object({
-  name: z.string().min(1, "Name is required"),
-  sortOrder: z.coerce.number().int().default(0),
-});
+const categories = () => categoryService(categoryRepository(prisma));
 
 export type CategoryFormState = {
   errors?: Record<string, string[]>;
@@ -29,7 +26,7 @@ export async function createCategory(
   const shopId = await getOwnerShopId();
   if (!shopId) return { message: "Unauthorized", success: false };
 
-  const result = CategorySchema.safeParse({
+  const result = categoryFormSchema.safeParse({
     name: formData.get("name"),
     sortOrder: formData.get("sortOrder") || 0,
   });
@@ -37,9 +34,7 @@ export async function createCategory(
     return { errors: result.error.flatten().fieldErrors, success: false };
   }
 
-  await prisma.category.create({
-    data: { shopId, ...result.data },
-  });
+  await categories().create(shopId, result.data);
 
   revalidatePath("/categories");
   return { message: "Category created.", success: true };
@@ -53,7 +48,7 @@ export async function updateCategory(
   const shopId = await getOwnerShopId();
   if (!shopId) return { message: "Unauthorized", success: false };
 
-  const result = CategorySchema.safeParse({
+  const result = categoryFormSchema.safeParse({
     name: formData.get("name"),
     sortOrder: formData.get("sortOrder") || 0,
   });
@@ -61,10 +56,7 @@ export async function updateCategory(
     return { errors: result.error.flatten().fieldErrors, success: false };
   }
 
-  await prisma.category.update({
-    where: { id, shopId },
-    data: result.data,
-  });
+  await categories().update(shopId, id, result.data);
 
   revalidatePath("/categories");
   return { message: "Category updated.", success: true };
@@ -74,16 +66,7 @@ export async function deleteCategory(id: string): Promise<{ success: boolean; me
   const shopId = await getOwnerShopId();
   if (!shopId) return { success: false, message: "Unauthorized" };
 
-  // Check if any products use this category
-  const count = await prisma.product.count({ where: { categoryId: id, isActive: true } });
-  if (count > 0) {
-    return {
-      success: false,
-      message: `Cannot delete — ${count} active product(s) use this category. Reassign them first.`,
-    };
-  }
-
-  await prisma.category.delete({ where: { id, shopId } });
-  revalidatePath("/categories");
-  return { success: true, message: "Category deleted." };
+  const result = await categories().removeIfUnused(shopId, id);
+  if (result.success) revalidatePath("/categories");
+  return result;
 }

@@ -1,11 +1,11 @@
 "use server";
 
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/server/db";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { adjustInventoryInTransaction } from "@/server/inventory/service";
-import { isProductImageUrlForShop } from "@/server/storage/product-images";
+import { adjustInventoryInTransaction } from "@/server/modules/inventory/service";
+import { isProductImageUrlForShop } from "@/server/modules/storage/product-images";
 
 const ProductSchema = z.object({
   name: z.string().min(1, "Name is required"),

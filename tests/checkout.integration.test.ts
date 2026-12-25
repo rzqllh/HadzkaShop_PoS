@@ -6,9 +6,9 @@ import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 
-import { checkoutWithDatabase } from "../src/server/checkout/service";
-import { adjustInventory } from "../src/server/inventory/service";
-import { voidCashTransactionWithDatabase } from "../src/server/transactions/void";
+import { checkoutWithDatabase } from "../src/server/modules/checkout/service";
+import { adjustInventory } from "../src/server/modules/inventory/service";
+import { voidCashTransactionWithDatabase } from "../src/server/modules/transactions/void";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 

@@ -1,4 +1,4 @@
-import { SettingsForm } from "./settings-form";
+import { SettingsForm } from "@/features/settings";
 
 export default function SettingsPage() {
   return (

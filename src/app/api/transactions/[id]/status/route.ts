@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
-import { createMidtransClientFromEnv } from "@/server/payments/midtrans/client";
-import { applyMidtransStatus } from "@/server/payments/midtrans/transitions";
+import { prisma } from "@/server/db";
+import { createMidtransClientFromEnv } from "@/server/modules/payments/midtrans/client";
+import { applyMidtransStatus } from "@/server/modules/payments/midtrans/transitions";
 
 type RouteContext = { params: Promise<{ id: string }> };
 

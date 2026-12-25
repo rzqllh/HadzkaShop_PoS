@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { ProductsClient } from "./products-client";
+import { ProductsClient } from "@/features/products";
 import { api, HydrateClient } from "@/trpc/server";
 
 export default async function ProductsPage() {

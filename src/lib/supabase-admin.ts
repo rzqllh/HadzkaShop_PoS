@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import type { AuthAdminGateway } from "@/server/users/service";
+import type { AuthAdminGateway } from "@/server/modules/users/service";
 
 function requireServerEnv(name: string) {
   const value = process.env[name];

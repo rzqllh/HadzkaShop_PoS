@@ -6,8 +6,7 @@ import { MagnifyingGlass, ShoppingCart, Trash, Money, QrCode, Bell } from "@phos
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ProductCard } from "@/components/pos/product-card";
-import { CartLineItem } from "@/components/pos/cart-line-item";
+import { ProductCard, CartLineItem } from "@/features/pos";
 
 // ── Types ──────────────────────────────────────────────
 type Category = { id: string; name: string };

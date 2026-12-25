@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/server";
-import { prisma } from "@/lib/prisma";
-import { resolveAppIdentity } from "@/server/auth/identity";
+import { prisma } from "@/server/db";
+import { resolveAppIdentity } from "@/server/modules/auth/identity";
 
 export async function auth() {
   const supabase = await createClient();

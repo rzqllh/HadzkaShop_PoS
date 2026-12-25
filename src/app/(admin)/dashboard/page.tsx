@@ -1,7 +1,7 @@
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/server/db";
 import { redirect } from "next/navigation";
-import { StatCard } from "@/components/pos/stat-card";
+import { StatCard } from "@/features/dashboard";
 import { Money, Receipt, Package, ChartLineUp } from "@phosphor-icons/react/dist/ssr";
 
 export default async function DashboardPage() {
