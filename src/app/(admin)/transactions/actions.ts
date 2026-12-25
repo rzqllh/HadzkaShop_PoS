@@ -10,10 +10,9 @@ export async function voidTransaction(transactionId: string) {
   const session = await auth();
   if (session?.user?.role !== "OWNER") return { success: false, message: "Unauthorized. Only owners can void transactions." };
   const result = await voidTransactionForOwner(prisma, session.user.shopId, session.user.id, transactionId);
-  if (result.success) {
-    revalidatePath("/transactions");
-    revalidatePath("/dashboard");
-  }
+  // A failed cancellation may still reconcile a provider settlement. Refresh both views.
+  revalidatePath("/transactions");
+  revalidatePath("/dashboard");
   return result;
 }
 

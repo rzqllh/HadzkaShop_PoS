@@ -2,10 +2,13 @@ import { formatTransactionCsv } from "./transactions.csv";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { getVoidableTransaction, exportTransactionRows } from "@/server/modules/transactions/transactions.repository";
 import { voidCashTransactionWithDatabase } from "@/server/modules/transactions/void";
-import { createMidtransClientFromEnv } from "@/server/modules/payments/midtrans/client";
+import { createMidtransClientFromEnv, type MidtransStatus } from "@/server/modules/payments/midtrans/client";
 import { applyMidtransStatus } from "@/server/modules/payments/midtrans/transitions";
 
-export async function voidTransactionForOwner(db: PrismaClient, shopId: string, userId: string, transactionId: string) {
+export async function voidTransactionForOwner(
+  db: PrismaClient, shopId: string, userId: string, transactionId: string,
+  cancelPayment: (orderId: string) => Promise<MidtransStatus> = orderId => createMidtransClientFromEnv().cancel(orderId),
+) {
   try {
     const transaction = await getVoidableTransaction(db, shopId, transactionId);
     if (!transaction) throw new Error("Transaksi tidak ditemukan.");
@@ -25,19 +28,22 @@ export async function voidTransactionForOwner(db: PrismaClient, shopId: string, 
         );
       }
 
-      const provider = await createMidtransClientFromEnv().cancel(
-        transaction.midtransOrderId,
-      );
+      const provider = await cancelPayment(transaction.midtransOrderId);
       if (provider.order_id !== transaction.midtransOrderId) {
         throw new Error("Midtrans order ID tidak cocok.");
       }
-      await applyMidtransStatus(db, {
+      const reconciled = await applyMidtransStatus(db, {
         orderId: provider.order_id,
         transactionStatus: provider.transaction_status,
         transactionId: provider.transaction_id,
         grossAmount: provider.gross_amount,
         fraudStatus: provider.fraud_status,
       });
+      if (reconciled.conflict || reconciled.status !== "CANCELLED") {
+        throw new Error(reconciled.status === "COMPLETED"
+          ? "Pembayaran sudah selesai; pengembalian dana memerlukan proses provider."
+          : "Pembatalan QRIS belum terkonfirmasi. Periksa status transaksi kembali.");
+      }
     } else {
     await voidCashTransactionWithDatabase(db, {
       transactionId,
