@@ -1,7 +1,8 @@
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { getReceipt } from "@/server/modules/transactions/receipt.repository";
+import { prisma } from "@/server/db";
 import { notFound, redirect } from "next/navigation";
-import { ReceiptClient } from "./receipt-client";
+import { ReceiptClient } from "@/features/receipt";
 
 export default async function ReceiptPage({
   params,
@@ -13,27 +14,7 @@ export default async function ReceiptPage({
   
   const { id } = await params;
   
-  const transaction = await prisma.transaction.findUnique({
-    where: {
-      id,
-      shopId: session.user.shopId,
-    },
-    include: {
-      items: true,
-      cashier: {
-        select: { name: true },
-      },
-      shop: {
-        select: {
-          name: true,
-          address: true,
-          phone: true,
-          receiptHeader: true,
-          receiptFooter: true,
-        }
-      }
-    },
-  });
+  const transaction = await getReceipt(prisma, session.user.shopId, id);
 
   if (!transaction) notFound();
 

@@ -1,11 +1,10 @@
-import { z } from "zod";
+import { shopSettingsSchema } from "@/server/modules/shop/shop.schema";
+import { shopRepository } from "@/server/modules/shop/shop.repository";
 import { createTRPCRouter, ownerProcedure } from "@/server/api/trpc";
 
 export const shopRouter = createTRPCRouter({
   getSettings: ownerProcedure.query(async ({ ctx }) => {
-    const shop = await ctx.db.shop.findUnique({
-      where: { id: ctx.session.user.shopId },
-    });
+    const shop = await shopRepository(ctx.db).find(ctx.session.user.shopId);
     if (!shop) return null;
     return {
       ...shop,
@@ -15,20 +14,9 @@ export const shopRouter = createTRPCRouter({
 
   updateSettings: ownerProcedure
     .input(
-      z.object({
-        name: z.string().min(1, "Nama toko wajib diisi"),
-        address: z.string().optional(),
-        phone: z.string().optional(),
-        taxRate: z.number().min(0).max(100),
-        lowStockThreshold: z.number().min(0),
-        receiptHeader: z.string().optional(),
-        receiptFooter: z.string().optional(),
-      })
+      shopSettingsSchema
     )
     .mutation(async ({ ctx, input }) => {
-      return ctx.db.shop.update({
-        where: { id: ctx.session.user.shopId },
-        data: input,
-      });
+      return shopRepository(ctx.db).update(ctx.session.user.shopId, input);
     }),
 });

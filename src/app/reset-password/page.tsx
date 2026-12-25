@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { AuthContainer } from "@/components/auth/AuthContainer";
+import { AuthContainer } from "@/features/auth";
 import { createClient } from "@/lib/client";
 
 export default function ResetPasswordPage() {

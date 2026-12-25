@@ -6,14 +6,16 @@ import { PrismaClient } from "../src/generated/prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 
-import { checkoutWithDatabase } from "../src/server/checkout/service";
+import { checkoutWithDatabase } from "../src/server/modules/checkout/service";
 import {
   applyMidtransStatus,
   markPaymentCreationFailed,
   markPaymentPending,
-} from "../src/server/payments/midtrans/transitions";
-import { notificationSignature } from "../src/server/payments/midtrans/client";
-import { processMidtransNotification } from "../src/server/payments/midtrans/webhook";
+} from "../src/server/modules/payments/midtrans/transitions";
+import { notificationSignature } from "../src/server/modules/payments/midtrans/client";
+import { processMidtransNotification } from "../src/server/modules/payments/midtrans/webhook";
+
+import { voidTransactionForOwner } from "../src/server/modules/transactions/transactions.service";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
@@ -81,6 +83,25 @@ if (!databaseUrl) {
     await db.transaction.deleteMany({ where: { shopId } });
     await db.shop.delete({ where: { id: shopId } });
   }
+
+  test("QRIS void reports success only when provider cancellation is confirmed", async () => {
+    const settled = await createPendingPayment();
+    const cancelled = await createPendingPayment();
+    try {
+      const settlement = await voidTransactionForOwner(db, settled.shop.id, settled.owner.id, settled.checkout.transactionId, async orderId => ({
+        order_id: orderId, status_code: "200", gross_amount: "10000.00", transaction_status: "settlement", fraud_status: "accept",
+      }));
+      assert.equal(settlement.success, false);
+      assert.match(settlement.message, /sudah selesai/);
+      assert.equal((await db.transaction.findUniqueOrThrow({ where: { id: settled.checkout.transactionId } })).status, "COMPLETED");
+      const cancellation = await voidTransactionForOwner(db, cancelled.shop.id, cancelled.owner.id, cancelled.checkout.transactionId, async orderId => ({
+        order_id: orderId, status_code: "200", gross_amount: "10000.00", transaction_status: "cancel",
+      }));
+      assert.equal(cancellation.success, true);
+      assert.equal((await db.transaction.findUniqueOrThrow({ where: { id: cancelled.checkout.transactionId } })).status, "CANCELLED");
+      assert.equal((await db.product.findUniqueOrThrow({ where: { id: cancelled.product.id } })).reservedStock, 0);
+    } finally { await cleanup(settled.shop.id); await cleanup(cancelled.shop.id); }
+  });
 
   test("duplicate settlement finalizes reserved stock and loyalty once", async () => {
     const fixture = await createPendingPayment(true);

@@ -6,7 +6,7 @@ import { createClient } from "@/lib/client";
 import { motion, AnimatePresence } from "framer-motion";
 import Link from "next/link";
 import { toast } from "@/lib/toast";
-import { AuthContainer } from "@/components/auth/AuthContainer";
+import { AuthContainer } from "@/features/auth";
 import { FcGoogle } from "react-icons/fc";
 import { FaApple } from "react-icons/fa";
 import { sanitizeCallbackUrl } from "@/lib/safe-redirect";

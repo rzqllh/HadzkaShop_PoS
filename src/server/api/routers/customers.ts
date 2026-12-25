@@ -1,105 +1,24 @@
-import { z } from "zod";
 import { createTRPCRouter, protectedProcedure } from "@/server/api/trpc";
 import { TRPCError } from "@trpc/server";
+import { customersRepository } from "@/server/modules/customers/customers.repository";
+import { customersService } from "@/server/modules/customers/customers.service";
+import { customerIdSchema, customerCreateSchema, customerUpdateSchema } from "@/server/modules/customers/customers.schema";
 
+function notFound(): never {
+  throw new TRPCError({ code: "NOT_FOUND", message: "Pelanggan tidak ditemukan" });
+}
 export const customersRouter = createTRPCRouter({
-  getAll: protectedProcedure.query(async ({ ctx }) => {
-      const customers = await ctx.db.customer.findMany({
-        where: { shopId: ctx.session.user.shopId },
-        orderBy: { createdAt: "desc" },
-      });
-      return customers;
-    }),
-
-  getById: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .query(async ({ ctx, input }) => {
-      const customer = await ctx.db.customer.findFirst({
-        where: {
-          id: input.id,
-          shopId: ctx.session.user.shopId,
-        },
-        include: {
-          transactions: {
-            where: { shopId: ctx.session.user.shopId },
-            orderBy: { createdAt: "desc" },
-            take: 50,
-          },
-        },
-      });
-      return customer;
-    }),
-
-  create: protectedProcedure
-    .input(
-      z.object({
-        name: z.string().min(1),
-        phone: z.string().optional(),
-        email: z.string().email().optional().or(z.literal("")),
-        address: z.string().optional(),
-      })
-    )
-    .mutation(async ({ ctx, input }) => {
-      const customer = await ctx.db.customer.create({
-        data: {
-          shopId: ctx.session.user.shopId,
-          name: input.name,
-          phone: input.phone,
-          email: input.email === "" ? undefined : input.email,
-          address: input.address,
-        },
-      });
-      return customer;
-    }),
-
-  update: protectedProcedure
-    .input(
-      z.object({
-        id: z.string(),
-        name: z.string().min(1),
-        phone: z.string().optional(),
-        email: z.string().email().optional().or(z.literal("")),
-        address: z.string().optional(),
-      })
-    )
-    .mutation(async ({ ctx, input }) => {
-      const { id, ...data } = input;
-      const result = await ctx.db.customer.updateMany({
-        where: {
-          id,
-          shopId: ctx.session.user.shopId,
-        },
-        data: {
-          name: data.name,
-          phone: data.phone,
-          email: data.email === "" ? null : data.email,
-          address: data.address,
-        },
-      });
-
-      if (result.count !== 1) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Pelanggan tidak ditemukan" });
-      }
-
-      return ctx.db.customer.findFirstOrThrow({
-        where: { id, shopId: ctx.session.user.shopId },
-      });
-    }),
-
-  delete: protectedProcedure
-    .input(z.object({ id: z.string() }))
-    .mutation(async ({ ctx, input }) => {
-      const result = await ctx.db.customer.deleteMany({
-        where: {
-          id: input.id,
-          shopId: ctx.session.user.shopId,
-        },
-      });
-
-      if (result.count !== 1) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Pelanggan tidak ditemukan" });
-      }
-
-      return { success: true };
-    }),
+  getAll: protectedProcedure.query(({ ctx }) => customersRepository(ctx.db).list(ctx.session.user.shopId)),
+  getById: protectedProcedure.input(customerIdSchema).query(({ ctx, input }) =>
+    customersRepository(ctx.db).detail(ctx.session.user.shopId, input.id)),
+  create: protectedProcedure.input(customerCreateSchema).mutation(({ ctx, input }) =>
+    customersRepository(ctx.db).create(ctx.session.user.shopId, input)),
+  update: protectedProcedure.input(customerUpdateSchema).mutation(async ({ ctx, input }) => {
+    const customer = await customersService(customersRepository(ctx.db)).update(ctx.session.user.shopId, input);
+    return customer ?? notFound();
+  }),
+  delete: protectedProcedure.input(customerIdSchema).mutation(async ({ ctx, input }) => {
+    if (!await customersService(customersRepository(ctx.db)).remove(ctx.session.user.shopId, input.id)) notFound();
+    return { success: true };
+  }),
 });

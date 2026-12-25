@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/server/db";
 import {
   createMidtransClientFromEnv,
   midtransServerKey,
-} from "@/server/payments/midtrans/client";
-import { processMidtransNotification } from "@/server/payments/midtrans/webhook";
+} from "@/server/modules/payments/midtrans/client";
+import { processMidtransNotification } from "@/server/modules/payments/midtrans/webhook";
 
 export async function POST(request: Request) {
   const rawBody = await request.text();

@@ -1,8 +1,10 @@
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { getPosCatalog } from "@/server/modules/checkout/pos.repository";
+import { prisma } from "@/server/db";
 import { redirect } from "next/navigation";
-import { POSTerminal } from "./pos-terminal";
-import { qrisDisabledReason, qrisEnabled } from "@/server/config/features";
+import { POSTerminal } from "@/features/pos";
+import { submitTransaction } from "./actions";
+import { qrisDisabledReason, qrisEnabled, qrisSnapScript, qrisClientKey } from "@/server/config/features";
 import Script from "next/script";
 
 export default async function POSPage() {
@@ -11,44 +13,21 @@ export default async function POSPage() {
 
   const shopId = session.user.shopId;
 
-  const [shop, products, categories, customers] = await Promise.all([
-    prisma.shop.findUnique({
-      where: { id: shopId },
-      select: { name: true, taxRate: true, currency: true, lowStockThreshold: true },
-    }),
-    prisma.product.findMany({
-      where: { shopId, isActive: true },
-      include: { category: { select: { id: true, name: true } } },
-      orderBy: { name: "asc" },
-    }),
-    prisma.category.findMany({
-      where: { shopId },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-    }),
-    prisma.customer.findMany({
-      where: { shopId },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, phone: true, loyaltyPoints: true },
-    }),
-  ]);
+  const [shop, products, categories, customers] = await getPosCatalog(prisma, shopId);
 
   if (!shop) redirect("/login");
-
-  const snapScriptUrl =
-    process.env.MIDTRANS_ENV === "production"
-      ? "https://app.midtrans.com/snap/snap.js"
-      : "https://app.sandbox.midtrans.com/snap/snap.js";
 
   return (
     <>
       {qrisEnabled && (
         <Script
-          src={snapScriptUrl}
-          data-client-key={process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY}
+          src={qrisSnapScript}
+          data-client-key={qrisClientKey}
           strategy="afterInteractive"
         />
       )}
       <POSTerminal
+      submitTransactionAction={submitTransaction}
       shop={{ ...shop, taxRate: Number(shop.taxRate) }}
       products={products.map(({ reservedStock, ...product }) => ({
         ...product,

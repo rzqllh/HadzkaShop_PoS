@@ -1,12 +1,7 @@
-import { prisma } from "../src/lib/prisma";
+import { readBootstrapOwnerEnv } from "../src/server/config/env";
+import { prisma } from "../src/server/db";
 import { createSupabaseAdminClient } from "../src/lib/supabase-admin";
-import { normalizeEmail } from "../src/server/users/service";
-
-function required(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} wajib diisi`);
-  return value;
-}
+import { normalizeEmail } from "../src/server/modules/users/service";
 
 async function findAuthUserByEmail(email: string) {
   const admin = createSupabaseAdminClient().auth.admin;
@@ -22,11 +17,10 @@ async function findAuthUserByEmail(email: string) {
 }
 
 async function main() {
-  const email = normalizeEmail(required("BOOTSTRAP_OWNER_EMAIL"));
-  const password = required("BOOTSTRAP_OWNER_PASSWORD");
-  const name = required("BOOTSTRAP_OWNER_NAME").trim();
-  if (password.length < 8) throw new Error("BOOTSTRAP_OWNER_PASSWORD minimal 8 karakter");
-  if (!name) throw new Error("BOOTSTRAP_OWNER_NAME tidak boleh kosong");
+  const env = readBootstrapOwnerEnv();
+  const email = normalizeEmail(env.BOOTSTRAP_OWNER_EMAIL);
+  const password = env.BOOTSTRAP_OWNER_PASSWORD;
+  const name = env.BOOTSTRAP_OWNER_NAME;
 
   const admin = createSupabaseAdminClient().auth.admin;
   let authUser = await findAuthUserByEmail(email);

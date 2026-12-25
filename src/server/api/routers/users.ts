@@ -1,4 +1,5 @@
-import { z } from "zod";
+import { listUsers } from "@/server/modules/users/users.repository";
+import { userCreateSchema, userUpdateProfileSchema, userUpdateEmailSchema, userUpdatePasswordSchema, userIdSchema } from "@/server/modules/users/users.schema";
 import { TRPCError } from "@trpc/server";
 
 import { createTRPCRouter, ownerProcedure } from "@/server/api/trpc";
@@ -9,7 +10,7 @@ import {
   updateUserEmailWithDatabase,
   updateUserPassword,
   updateUserProfileWithDatabase,
-} from "@/server/users/service";
+} from "@/server/modules/users/service";
 
 function userMutationError(error: unknown): never {
   throw new TRPCError({
@@ -23,28 +24,12 @@ function userMutationError(error: unknown): never {
 
 export const usersRouter = createTRPCRouter({
   getAll: ownerProcedure.query(async ({ ctx }) => {
-    return ctx.db.user.findMany({
-      where: { shopId: ctx.session.user.shopId, isActive: true },
-      orderBy: { name: "asc" },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        isActive: true,
-        createdAt: true,
-      },
-    });
+    return listUsers(ctx.db, ctx.session.user.shopId);
   }),
 
   create: ownerProcedure
     .input(
-      z.object({
-        name: z.string().trim().min(1),
-        email: z.string().email(),
-        password: z.string().min(8, "Password minimal 8 karakter"),
-        role: z.enum(["OWNER", "CASHIER"]).default("CASHIER"),
-      }),
+      userCreateSchema,
     )
     .mutation(async ({ ctx, input }) => {
       try {
@@ -64,11 +49,7 @@ export const usersRouter = createTRPCRouter({
 
   updateProfile: ownerProcedure
     .input(
-      z.object({
-        id: z.string().uuid(),
-        name: z.string().trim().min(1),
-        role: z.enum(["OWNER", "CASHIER"]),
-      }),
+      userUpdateProfileSchema,
     )
     .mutation(async ({ ctx, input }) => {
       try {
@@ -85,7 +66,7 @@ export const usersRouter = createTRPCRouter({
     }),
 
   updateEmail: ownerProcedure
-    .input(z.object({ id: z.string().uuid(), email: z.string().email() }))
+    .input(userUpdateEmailSchema)
     .mutation(async ({ ctx, input }) => {
       try {
         return await updateUserEmailWithDatabase(
@@ -105,10 +86,7 @@ export const usersRouter = createTRPCRouter({
 
   updatePassword: ownerProcedure
     .input(
-      z.object({
-        id: z.string().uuid(),
-        password: z.string().min(8, "Password minimal 8 karakter"),
-      }),
+      userUpdatePasswordSchema,
     )
     .mutation(async ({ ctx, input }) => {
       try {
@@ -125,7 +103,7 @@ export const usersRouter = createTRPCRouter({
     }),
 
   deactivate: ownerProcedure
-    .input(z.object({ id: z.string().uuid() }))
+    .input(userIdSchema)
     .mutation(async ({ ctx, input }) => {
       try {
         await deactivateUserWithDatabase(

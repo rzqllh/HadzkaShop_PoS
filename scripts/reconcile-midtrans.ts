@@ -1,12 +1,12 @@
-import { prisma } from "../src/lib/prisma";
+import { prisma } from "../src/server/db";
 import {
   createMidtransClientFromEnv,
   MidtransHttpError,
-} from "../src/server/payments/midtrans/client";
+} from "../src/server/modules/payments/midtrans/client";
 import {
   applyMidtransStatus,
   markPaymentCreationFailed,
-} from "../src/server/payments/midtrans/transitions";
+} from "../src/server/modules/payments/midtrans/transitions";
 
 const STALE_CREATION_MS = 15 * 60_000;
 

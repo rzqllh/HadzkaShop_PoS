@@ -1,6 +1,6 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
-import { StockMovementsClient } from "./stock-movements-client";
+import { StockMovementsClient } from "@/features/stock-movements";
 import { api } from "@/trpc/server";
 
 export default async function StockMovementsPage() {

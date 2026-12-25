@@ -1,8 +1,9 @@
 import { auth } from "@/auth";
-import { prisma } from "@/lib/prisma";
+import { prisma } from "@/server/db";
 import { redirect } from "next/navigation";
-import { TransactionsClient } from "./transactions-client";
-import { Prisma } from "@/generated/prisma/client";
+import { TransactionsClient } from "@/features/transactions";
+import { voidTransaction, exportTransactionsCsv } from "./actions";
+import { listTransactions } from "@/server/modules/transactions/transactions.repository";
 
 export default async function TransactionsPage({
   searchParams,
@@ -12,50 +13,7 @@ export default async function TransactionsPage({
   const session = await auth();
   if (session?.user?.role !== "OWNER") redirect("/pos");
 
-  const params = await searchParams;
-  const page = parseInt(params.page ?? "1") || 1;
-  const pageSize = 25;
-
-  const where: Prisma.TransactionWhereInput = {
-    shopId: session.user.shopId,
-  };
-
-  if (params.status && ["COMPLETED", "PENDING", "CANCELLED"].includes(params.status)) {
-    where.status = params.status as any /* eslint-disable-line @typescript-eslint/no-explicit-any */;
-  }
-
-  if (params.startDate || params.endDate) {
-    where.createdAt = {};
-    if (params.startDate) {
-      const start = new Date(params.startDate);
-      if (!isNaN(start.getTime())) {
-        start.setHours(0, 0, 0, 0);
-        where.createdAt.gte = start;
-      }
-    }
-    if (params.endDate) {
-      const end = new Date(params.endDate);
-      if (!isNaN(end.getTime())) {
-        end.setHours(0, 0, 0, 0);
-        end.setDate(end.getDate() + 1);
-        where.createdAt.lt = end;
-      }
-    }
-  }
-
-  const [transactions, totalCount] = await Promise.all([
-    prisma.transaction.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * pageSize,
-      take: pageSize,
-      include: {
-        cashier: { select: { name: true } },
-        items: true,
-      },
-    }),
-    prisma.transaction.count({ where }),
-  ]);
+  const { transactions, totalCount, page, pageSize } = await listTransactions(prisma, session.user.shopId, await searchParams);
 
   return (
     <div className="p-6 h-full flex flex-col">
@@ -69,6 +27,8 @@ export default async function TransactionsPage({
       </div>
 
       <TransactionsClient
+        voidTransactionAction={voidTransaction}
+        exportTransactionsCsvAction={exportTransactionsCsv}
         transactions={transactions.map((t) => ({
           ...t,
           subtotal: Number(t.subtotal),

@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { AdminNav } from "./admin-nav";
 import { auth } from "@/auth";
 import { PageTransition } from "@/components/page-transition";
-import { AICopilot } from "@/components/pos/ai-copilot";
+import { AICopilot } from "@/features/ai-copilot";
 
 export default async function AdminLayout({
   children,
