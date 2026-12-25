@@ -135,6 +135,11 @@ if (!databaseUrl) {
       assert.equal(inUse.success, false);
       assert.equal(!inUse.success && inUse.code, "CONFLICT");
       await db.product.update({ where: { id: first.product.id }, data: { isActive: false } });
+      await db.product.update({ where: { id: other.product.id }, data: { categoryId: category.id } });
+      const inconsistent = await service.removeIfUnused(first.shop.id, category.id);
+      assert.equal(inconsistent.success, false);
+      assert.equal((await db.product.findUniqueOrThrow({ where: { id: other.product.id } })).categoryId, category.id);
+      await db.product.update({ where: { id: other.product.id }, data: { categoryId: null } });
       assert.equal((await service.removeIfUnused(first.shop.id, category.id)).success, true);
     } finally { await deleteFixtureShops([first.shop.id, other.shop.id]); }
   });

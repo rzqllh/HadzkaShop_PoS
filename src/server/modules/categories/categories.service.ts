@@ -17,6 +17,7 @@ export function categoryService(repository: CategoryRepository) {
     async removeIfUnused(shopId: string, id: string) {
       const result = await repository.removeUnused(shopId, id);
       if (result.kind === "notFound") return { success: false as const, code: "NOT_FOUND" as const, message: "Kategori tidak ditemukan." };
+      if (result.kind === "integrityConflict") return { success: false as const, code: "CONFLICT" as const, message: "Kategori memiliki keterkaitan data yang tidak valid. Hubungi pengelola." };
       if (result.kind === "inUse") return { success: false as const, code: "CONFLICT" as const, message: `Kategori masih digunakan oleh ${result.count} produk aktif. Pindahkan produk terlebih dahulu.` };
       return { success: true as const, message: "Kategori berhasil dihapus.", category: result.category };
     },
