@@ -14,12 +14,11 @@ export function categoryService(repository: CategoryRepository) {
       repository.update(shopId, input.id, { name: input.name }),
     update: (shopId: string, id: string, data: { name: string; sortOrder: number }) =>
       repository.update(shopId, id, data),
-    remove: (shopId: string, id: string) => repository.remove(shopId, id),
     async removeIfUnused(shopId: string, id: string) {
-      const count = await repository.countActiveProducts(id);
-      if (count > 0) return { success: false as const, message: `Cannot delete — ${count} active product(s) use this category. Reassign them first.` };
-      await repository.remove(shopId, id);
-      return { success: true as const, message: "Category deleted." };
+      const result = await repository.removeUnused(shopId, id);
+      if (result.kind === "notFound") return { success: false as const, code: "NOT_FOUND" as const, message: "Kategori tidak ditemukan." };
+      if (result.kind === "inUse") return { success: false as const, code: "CONFLICT" as const, message: `Kategori masih digunakan oleh ${result.count} produk aktif. Pindahkan produk terlebih dahulu.` };
+      return { success: true as const, message: "Kategori berhasil dihapus.", category: result.category };
     },
   };
 }

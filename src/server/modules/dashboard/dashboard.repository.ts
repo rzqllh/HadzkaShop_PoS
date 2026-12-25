@@ -3,11 +3,11 @@ export function loadDashboardRows(db: PrismaClient, shopId: string, today: Date,
   return Promise.all([
     db.product.count({ where: { shopId, isActive: true } }),
     db.transaction.count({
-      where: { shopId, status: "COMPLETED", createdAt: { gte: today } },
+      where: { shopId, status: "COMPLETED", businessDate: today },
     }),
 
     db.transaction.aggregate({
-      where: { shopId, status: "COMPLETED", createdAt: { gte: today } },
+      where: { shopId, status: "COMPLETED", businessDate: today },
       _sum: { total: true },
     }),
     db.transaction.findMany({
@@ -17,11 +17,11 @@ export function loadDashboardRows(db: PrismaClient, shopId: string, today: Date,
       include: { cashier: { select: { name: true } } },
     }),
     db.transaction.findMany({
-      where: { shopId, status: "COMPLETED", createdAt: { gte: sevenDaysAgo } },
-      select: { total: true, createdAt: true },
+      where: { shopId, status: "COMPLETED", businessDate: { gte: sevenDaysAgo, lte: today } },
+      select: { total: true, businessDate: true },
     }),
     db.transaction.findMany({
-      where: { shopId, status: "COMPLETED", createdAt: { gte: today } },
+      where: { shopId, status: "COMPLETED", businessDate: today },
       select: {
         subtotal: true,
         discountAmount: true,
@@ -30,7 +30,8 @@ export function loadDashboardRows(db: PrismaClient, shopId: string, today: Date,
             costPrice: true,
             quantity: true,
             subtotal: true,
-            product: { select: { name: true } }
+            productId: true,
+            productName: true
           }
         }
       }

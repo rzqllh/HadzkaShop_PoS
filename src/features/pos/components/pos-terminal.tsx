@@ -2,6 +2,8 @@
 
 import { useState, useMemo, useCallback, useTransition, useEffect, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { checkoutOutcome, posPreview } from "../checkout-state";
 import { MagnifyingGlass, ShoppingCart, Trash, Money, QrCode, Bell } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,7 +28,7 @@ type Product = {
 type CartItem = { product: Product; qty: number };
 type Shop = {
   name: string;
-  taxRate: any /* eslint-disable-line @typescript-eslint/no-explicit-any */;
+  taxRate: number;
   currency: string;
   lowStockThreshold: number;
 };
@@ -78,11 +80,12 @@ export function POSTerminal({
   qrisDisabledReason,
   submitTransactionAction,
 }: Props) {
+  const router = useRouter();
   // Cart state
   const [cart, setCart] = useState<CartItem[]>([]);
 
   const lowStockCount = useMemo(() => {
-    return products.filter(p => p.stock <= (shop.lowStockThreshold || 0)).length;
+    return products.filter(p => p.stock <= (p.lowStockThreshold ?? shop.lowStockThreshold ?? 0)).length;
   }, [products, shop.lowStockThreshold]);
   const [discountAmount, setDiscountAmount] = useState(0);
   const [taxOverride, setTaxOverride] = useState<number | null>(null);
@@ -93,27 +96,34 @@ export function POSTerminal({
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("none");
 
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const clientRequestIdRef = useRef<string | null>(null);
+  const attemptRef = useRef<CheckoutInput | null>(null);
+  const submitLockRef = useRef(false);
   const openedSnapTokenRef = useRef<string | null>(null);
+  const paymentSyncRef = useRef(false);
 
   // UI state
   const [searchQ, setSearchQ] = useState("");
   const [activeCategoryId, setActiveCategoryId] = useState<string>("all");
+  const [showLowStock, setShowLowStock] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [txResult, setTxResult] = useState<{ success: boolean; message: string } | null>(null);
   const [pendingPayment, setPendingPayment] = useState<PendingPayment | null>(null);
+  const [retryOnly, setRetryOnly] = useState(false);
+  const [isCheckingPayment, setIsCheckingPayment] = useState(false);
+  const paymentPending = Boolean(pendingPayment && ["CREATING_PAYMENT", "PENDING"].includes(pendingPayment.status));
+  const checkoutLocked = isPending || paymentPending || Boolean(txResult?.success) || retryOnly;
 
   // Keyboard shortcuts
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "F2") {
         e.preventDefault();
-        if (cart.length > 0 && !checkoutOpen) {
+        if (cart.length > 0 && !checkoutOpen && !checkoutLocked) {
           setCheckoutOpen(true);
         }
       } else if (e.key === "Escape") {
-        if (checkoutOpen) {
+        if (checkoutOpen && !checkoutLocked) {
           setCheckoutOpen(false);
         }
       } else if (e.key === "F3" || (e.ctrlKey && e.key === "k")) {
@@ -123,18 +133,19 @@ export function POSTerminal({
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [cart.length, checkoutOpen]);
+  }, [cart.length, checkoutOpen, checkoutLocked]);
 
 
   // Derived values
   const defaultTaxRate = Number(shop.taxRate ?? 0);
   const taxRate = taxOverride ?? defaultTaxRate;
 
-  const subtotal = cart.reduce((sum, item) => sum + item.product.price * item.qty, 0);
-  const taxAmount = Math.round((subtotal - discountAmount) * (taxRate / 100));
-  const total = subtotal - discountAmount + taxAmount + shippingCost;
-  const cashTenderedNum = parseFloat(cashTendered.replace(/[^0-9.]/g, "")) || 0;
-  const changeDue = cashTenderedNum - total;
+  const cashTenderedNum = Math.round(Math.max(0, Number(cashTendered) || 0));
+  const preview = posPreview({
+    lines: cart.map(item => ({ price: item.product.price, qty: item.qty })),
+    discount: discountAmount, taxRate, shipping: shippingCost, cash: cashTenderedNum,
+  });
+  const { subtotal, taxAmount, total, changeDue } = preview;
 
   // Filtered products
   const filteredProducts = useMemo(() => {
@@ -142,6 +153,7 @@ export function POSTerminal({
     if (activeCategoryId !== "all") {
       list = list.filter((p) => p.category?.id === activeCategoryId);
     }
+    if (showLowStock) list = list.filter(p => p.stock <= (p.lowStockThreshold ?? shop.lowStockThreshold ?? 0));
     if (searchQ.trim()) {
       const q = searchQ.toLowerCase();
       list = list.filter(
@@ -151,10 +163,11 @@ export function POSTerminal({
       );
     }
     return list;
-  }, [products, activeCategoryId, searchQ]);
+  }, [products, activeCategoryId, searchQ, showLowStock, shop.lowStockThreshold]);
 
   // Cart actions
   const addToCart = useCallback((product: Product) => {
+    if (checkoutLocked || submitLockRef.current) return;
     setCart((prev) => {
       const existing = prev.find((i) => i.product.id === product.id);
       if (existing) {
@@ -166,9 +179,10 @@ export function POSTerminal({
       if (product.stock < 1) return prev;
       return [...prev, { product, qty: 1 }];
     });
-  }, []);
+  }, [checkoutLocked]);
 
   const updateQty = useCallback((productId: string, qty: number) => {
+    if (checkoutLocked || submitLockRef.current) return;
     if (qty <= 0) {
       setCart((prev) => prev.filter((i) => i.product.id !== productId));
     } else {
@@ -182,7 +196,7 @@ export function POSTerminal({
         });
       });
     }
-  }, []);
+  }, [checkoutLocked]);
 
   const clearCart = useCallback(() => {
     setCart([]);
@@ -196,19 +210,31 @@ export function POSTerminal({
     setPendingPayment(null);
     setCheckoutOpen(false);
     setSelectedCustomerId("none");
-    clientRequestIdRef.current = null;
+    attemptRef.current = null;
+    submitLockRef.current = false;
+    setRetryOnly(false);
     openedSnapTokenRef.current = null;
   }, []);
 
+  useEffect(() => {
+    if (!txResult?.success) return;
+    const timer = window.setTimeout(() => { clearCart(); router.refresh(); }, 3000);
+    return () => window.clearTimeout(timer);
+  }, [txResult?.success, clearCart, router]);
+
   const syncPaymentStatus = useCallback(async (transactionId: string) => {
-    await fetch(`/api/transactions/${transactionId}/status`, {
-      method: "POST",
-    });
+    if (paymentSyncRef.current) return;
+    paymentSyncRef.current = true;
+    setIsCheckingPayment(true);
+    try { await fetch(`/api/transactions/${transactionId}/status`, { method: "POST" }); }
+    catch { /* poll will retry status */ }
+    finally { paymentSyncRef.current = false; setIsCheckingPayment(false); }
   }, []);
 
   const openSnap = useCallback(
     (payment: PendingPayment) => {
       if (
+        !["CREATING_PAYMENT", "PENDING"].includes(payment.status) ||
         !payment.snapToken ||
         !window.snap ||
         openedSnapTokenRef.current === payment.snapToken
@@ -218,12 +244,9 @@ export function POSTerminal({
 
       openedSnapTokenRef.current = payment.snapToken;
       const sync = () => void syncPaymentStatus(payment.transactionId);
-      window.snap.pay(payment.snapToken, {
-        onSuccess: sync,
-        onPending: sync,
-        onError: sync,
-        onClose: sync,
-      });
+      try {
+        window.snap.pay(payment.snapToken, { onSuccess: sync, onPending: sync, onError: sync, onClose: sync });
+      } catch { openedSnapTokenRef.current = null; }
     },
     [syncPaymentStatus],
   );
@@ -237,24 +260,29 @@ export function POSTerminal({
     }
 
     openSnap(pendingPayment);
+    let inFlight = false;
+    const controller = new AbortController();
     const intervalId = window.setInterval(async () => {
+      if (inFlight || controller.signal.aborted) return;
+      inFlight = true;
       try {
         const response = await fetch(
           `/api/transactions/${pendingPayment.transactionId}/status`,
-          { cache: "no-store" },
+          { cache: "no-store", signal: controller.signal },
         );
-        if (!response.ok) return;
+        if (!response.ok || controller.signal.aborted) return;
 
         const current = (await response.json()) as {
           status: string;
           snapToken?: string | null;
         };
+        if (controller.signal.aborted) return;
         const nextPayment = {
           transactionId: pendingPayment.transactionId,
           status: current.status,
           snapToken: current.snapToken ?? pendingPayment.snapToken,
         };
-        setPendingPayment(nextPayment);
+        if (nextPayment.status !== pendingPayment.status || nextPayment.snapToken !== pendingPayment.snapToken) setPendingPayment(nextPayment);
         openSnap(nextPayment);
 
         if (current.status === "COMPLETED") {
@@ -262,11 +290,13 @@ export function POSTerminal({
             success: true,
             message: "Pembayaran QRIS terverifikasi.",
           });
-          window.setTimeout(clearCart, 3000);
+          setRetryOnly(false);
         } else if (
           ["FAILED", "CANCELLED", "EXPIRED", "REFUNDED"].includes(current.status)
         ) {
-          clientRequestIdRef.current = null;
+          attemptRef.current = null;
+          setPaymentMethod("CASH");
+          setRetryOnly(false);
           openedSnapTokenRef.current = null;
           setTxResult({
             success: false,
@@ -275,77 +305,76 @@ export function POSTerminal({
         }
       } catch {
         // Poll berikutnya menangani gangguan jaringan sementara.
-      }
+      } finally { inFlight = false; }
     }, 3000);
 
-    return () => window.clearInterval(intervalId);
-  }, [clearCart, openSnap, pendingPayment]);
+    return () => { controller.abort(); window.clearInterval(intervalId); };
+  }, [openSnap, pendingPayment]);
 
   // Submit transaction
   function handleSubmit(method: PaymentMethod) {
+    if (submitLockRef.current || isPending || paymentPending || txResult?.success || cart.length === 0) return;
+    if (retryOnly && attemptRef.current?.paymentMethod !== method) return;
+    if (!retryOnly && method === "CASH" && cashTenderedNum < total) return;
+    submitLockRef.current = true;
     setPaymentMethod(method);
-    if (cart.length === 0) return;
-
+    const input: CheckoutInput = retryOnly && attemptRef.current ? attemptRef.current : {
+      clientRequestId: crypto.randomUUID(),
+      items: cart.map(i => ({ productId: i.product.id, quantity: i.qty })),
+      discount: preview.discount > 0 ? { type: "FIXED", value: String(preview.discount) } : null,
+      taxRateOverride: taxOverride === null ? null : String(preview.taxRate),
+      shippingCost: String(preview.shipping),
+      paymentMethod: method,
+      amountPaid: method === "CASH" ? String(cashTenderedNum) : undefined,
+      note,
+      customerId: selectedCustomerId !== "none" ? selectedCustomerId : undefined,
+    };
+    attemptRef.current = input;
     startTransition(async () => {
-      clientRequestIdRef.current ??= crypto.randomUUID();
-      const result = await submitTransactionAction({
-        clientRequestId: clientRequestIdRef.current,
-        items: cart.map((i) => ({
-          productId: i.product.id,
-          quantity: i.qty,
-        })),
-        discount:
-          discountAmount > 0
-            ? { type: "FIXED", value: String(discountAmount) }
-            : null,
-        taxRateOverride:
-          taxOverride === null ? null : String(taxOverride),
-        shippingCost: String(shippingCost),
-        paymentMethod: method,
-        amountPaid: method === "CASH" ? String(cashTenderedNum) : undefined,
-        note,
-        customerId: selectedCustomerId !== "none" ? selectedCustomerId : undefined,
-      });
-
-      setTxResult(result);
-      if (
-        method === "QRIS" &&
-        result.success &&
-        result.transactionId &&
-        result.status
-      ) {
-        const payment = {
-          transactionId: result.transactionId,
-          status: result.status,
-          snapToken: result.snapToken,
-        };
-        setTxResult(null);
-        setPendingPayment(payment);
-        openSnap(payment);
-      } else if (result.success) {
-        setTimeout(clearCart, 3000);
-      } else if (
-        method === "QRIS" &&
-        result.status &&
-        ["FAILED", "CANCELLED", "EXPIRED"].includes(result.status)
-      ) {
-        clientRequestIdRef.current = null;
+      try {
+        const result = await submitTransactionAction(input);
+        const outcome = checkoutOutcome(result);
+        if (outcome === "pending") {
+          const payment = { transactionId: result.transactionId!, status: result.status!, snapToken: result.snapToken };
+          setTxResult(null);
+          setRetryOnly(false);
+          setPendingPayment(payment);
+          openSnap(payment);
+        } else if (outcome === "complete") {
+          setRetryOnly(false);
+          setTxResult({ success: true, message: result.message });
+        } else if (outcome === "uncertain") {
+          setRetryOnly(true);
+          setTxResult({ success: false, message: "Status pembayaran belum diketahui. Coba lagi dengan transaksi yang sama." });
+        } else {
+          attemptRef.current = null;
+          setPaymentMethod("CASH");
+          openedSnapTokenRef.current = null;
+          setRetryOnly(false);
+          setPendingPayment(null);
+          setTxResult({ success: false, message: result.message });
+        }
+      } catch {
+        setRetryOnly(true);
+        setTxResult({ success: false, message: "Status pembayaran belum diketahui. Coba lagi dengan transaksi yang sama." });
+      } finally {
+        submitLockRef.current = false;
       }
     });
   }
   return (
-    <div className="flex flex-col h-screen bg-background overflow-hidden">
+    <div className="flex flex-col min-h-dvh lg:h-dvh bg-background lg:overflow-hidden">
 
       {/* Header */}
-      <header className="flex items-center justify-between px-6 h-16 border-b border-border bg-card flex-shrink-0">
-        <div className="flex items-center gap-4 w-1/4">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 lg:px-6 lg:h-16 border-b border-border bg-card flex-shrink-0">
+        <div className="flex items-center gap-4 min-w-0 lg:w-1/4">
           <span className="font-bold text-lg">{shop.name}</span>
           <span className="text-sm text-muted-foreground hidden lg:inline truncate">
             {cashierName} · {cashierRole}
           </span>
         </div>
         
-        <div className="flex-1 flex justify-center max-w-xl px-4">
+        <div className="order-3 lg:order-none w-full lg:flex-1 flex justify-center lg:max-w-xl lg:px-4">
           <div className="relative w-full">
             <MagnifyingGlass className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={20} weight="duotone" />
             <Input
@@ -360,25 +389,25 @@ export function POSTerminal({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-3 w-1/4">
-          <Button variant="ghost" size="icon" className="relative text-muted-foreground hover:text-foreground" onClick={() => {}}>
+        <div className="flex items-center justify-end gap-3 lg:w-1/4">
+          <Button variant="ghost" size="icon" className="relative text-muted-foreground hover:text-foreground" onClick={() => setShowLowStock(v => !v)} aria-pressed={showLowStock} aria-label={`Tampilkan stok menipis (${lowStockCount})`}>
             <Bell size={24} weight="duotone" />
             {lowStockCount > 0 && (
               <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-destructive rounded-full border-2 border-card" />
             )}
           </Button>
-          <Link href="/dashboard">
+          {cashierRole === "OWNER" && <Link href="/dashboard">
             <Button variant="outline" size="sm" className="font-semibold shadow-sm hidden sm:flex">
               Dashboard
             </Button>
-          </Link>
+          </Link>}
         </div>
       </header>
 
       {/* Two-panel body */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-col lg:flex-row flex-1 lg:min-h-0 lg:overflow-hidden">
         {/* ── LEFT: Product Panel ────────────────────── */}
-        <div className="flex flex-col flex-1 overflow-hidden border-r border-border relative z-0">
+        <div className="flex flex-col flex-1 lg:min-h-0 lg:overflow-hidden border-r border-border relative z-0">
           {/* Category filter */}
           <div className="flex-shrink-0 px-6 py-4 border-b border-border bg-card">
             {categories.length > 0 && (
@@ -388,7 +417,7 @@ export function POSTerminal({
                   className="rounded-md font-semibold transition-all hover:-translate-y-[1px]"
                   onClick={() => setActiveCategoryId("all")}
                 >
-                  All
+                  Semua
                 </Button>
                 {categories.map((cat) => (
                   <Button
@@ -405,14 +434,14 @@ export function POSTerminal({
           </div>
 
           {/* Product grid */}
-          <div className="flex-1 overflow-y-auto p-6 bg-muted/20">
+          <div className="flex-1 lg:overflow-y-auto p-3 sm:p-6 bg-muted/20">
             {filteredProducts.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
                 <MagnifyingGlass size={64} weight="duotone" className="mb-4 opacity-20" />
-                <p className="text-lg">No products found.</p>
+                <p className="text-lg">Produk tidak ditemukan.</p>
               </div>
             ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-6">
+              <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 sm:gap-6">
                 {filteredProducts.map((p) => {
                   const inCart = cart.find((i) => i.product.id === p.id);
                   return (
@@ -421,6 +450,7 @@ export function POSTerminal({
                       product={p}
                       inCartQty={inCart?.qty}
                       onAddToCart={addToCart}
+                      disabled={checkoutLocked}
                     />
                   );
                 })}
@@ -430,13 +460,13 @@ export function POSTerminal({
         </div>
 
         {/* ── RIGHT: Cart Panel ──────────────────────── */}
-        <div className="w-[420px] flex-shrink-0 flex flex-col bg-card border-l border-border relative z-10">
+        <div className="w-full lg:w-[420px] flex-shrink-0 flex flex-col lg:min-h-0 bg-card border-t lg:border-l border-border relative z-10">
           {/* Success overlay */}
           {txResult?.success && (
             <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-success/10 border-2 border-success rounded-lg m-2">
               <div className="text-4xl mb-2">✓</div>
-              <p className="font-semibold text-success text-lg">Payment Complete</p>
-              <p className="text-sm text-muted-foreground mt-1">Resetting in 3s…</p>
+              <p className="font-semibold text-success text-lg">Pembayaran berhasil</p>
+              <p className="text-sm text-muted-foreground mt-1">Menyiapkan transaksi berikutnya…</p>
             </div>
           )}
 
@@ -451,6 +481,7 @@ export function POSTerminal({
                 variant="destructive"
                 size="sm"
                 onClick={clearCart}
+                disabled={checkoutLocked}
                 className="flex items-center gap-2 font-semibold shadow-sm"
               >
                 <Trash size={18} weight="duotone" />
@@ -472,6 +503,7 @@ export function POSTerminal({
                     key={item.product.id}
                     item={item}
                     onUpdateQty={updateQty}
+                    disabled={checkoutLocked}
                   />
                 ))}
               </div>
@@ -492,10 +524,11 @@ export function POSTerminal({
                 <label htmlFor="discount" className="font-medium flex-shrink-0">Diskon (Rp)</label>
                 <Input
                   id="discount"
+                  disabled={checkoutLocked}
                   type="number"
-                  min="0"
-                  value={discountAmount || ""}
-                  onChange={(e) => setDiscountAmount(Number(e.target.value) || 0)}
+                  min="0" max={subtotal}
+                  value={preview.discount || ""}
+                  onChange={(e) => setDiscountAmount(Math.min(subtotal, Math.max(0, Number(e.target.value) || 0)))}
                   placeholder="0"
                   className="w-32 text-right font-price font-bold bg-background shadow-sm"
                 />
@@ -508,12 +541,13 @@ export function POSTerminal({
                 </label>
                 <Input
                   id="taxOverride"
+                  disabled={checkoutLocked}
                   type="number"
                   min="0"
                   max="100"
                   step="0.01"
                   value={taxOverride ?? defaultTaxRate}
-                  onChange={(e) => setTaxOverride(Number(e.target.value))}
+                  onChange={(e) => setTaxOverride(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
                   className="w-24 text-right font-price font-bold bg-background shadow-sm"
                 />
               </div>
@@ -529,10 +563,11 @@ export function POSTerminal({
                 <label htmlFor="shipping" className="font-medium flex-shrink-0">Ongkir (Rp)</label>
                 <Input
                   id="shipping"
+                  disabled={checkoutLocked}
                   type="number"
                   min="0"
                   value={shippingCost || ""}
-                  onChange={(e) => setShippingCost(Number(e.target.value) || 0)}
+                  onChange={(e) => setShippingCost(Math.max(0, Number(e.target.value) || 0))}
                   placeholder="0"
                   className="w-32 text-right font-price font-bold bg-background shadow-sm"
                 />
@@ -548,7 +583,7 @@ export function POSTerminal({
             {checkoutOpen && (
               <div className="pt-4 pb-2 border-b border-border">
                 <label className="text-sm font-semibold mb-2 block">Pilih Pelanggan (Opsional)</label>
-                <Select value={selectedCustomerId} onValueChange={(val) => setSelectedCustomerId(val || "none")}>
+                <Select disabled={checkoutLocked} value={selectedCustomerId} onValueChange={(val) => setSelectedCustomerId(val || "none")}>
                   <SelectTrigger className="w-full h-10">
                     <SelectValue placeholder="Pilih pelanggan..." />
                   </SelectTrigger>
@@ -571,6 +606,7 @@ export function POSTerminal({
                   <label htmlFor="cash" className="font-bold text-lg flex-shrink-0">Uang Diterima</label>
                   <Input
                     id="cash"
+                    disabled={checkoutLocked}
                     type="number"
                     min={total}
                     value={cashTendered}
@@ -601,6 +637,7 @@ export function POSTerminal({
                   className="rounded-md border border-primary/20 bg-primary/10 px-4 py-3 text-sm font-medium text-primary mt-4"
                 >
                   Menunggu pembayaran QRIS terverifikasi. Status diperbarui otomatis.
+                  <Button type="button" variant="ghost" size="sm" className="mt-2 w-full" disabled={isCheckingPayment} onClick={() => { void syncPaymentStatus(pendingPayment.transactionId); }}>{isCheckingPayment?"Memeriksa…":"Periksa status"}</Button>
                 </div>
               )}
 
@@ -610,7 +647,7 @@ export function POSTerminal({
                 <Button
                   size="lg"
                   onClick={() => setCheckoutOpen(true)}
-                  disabled={cart.length === 0}
+                  disabled={checkoutLocked || cart.length === 0}
                   className="w-full h-12 text-base font-bold shadow-sm transition-all hover:-translate-y-[1px] active:translate-y-[1px]"
                 >
                   Lanjut Pembayaran (F2)
@@ -620,7 +657,7 @@ export function POSTerminal({
                   <Button
                     size="lg"
                     onClick={() => handleSubmit("CASH")}
-                    disabled={isPending || cart.length === 0 || (paymentMethod === "CASH" && cashTenderedNum < total)}
+                    disabled={isPending || paymentPending || Boolean(txResult?.success) || cart.length === 0 || (retryOnly ? paymentMethod !== "CASH" : cashTenderedNum < total)}
                     className="h-12 text-base font-bold bg-success text-success-foreground hover:bg-success/90 shadow-sm transition-all hover:-translate-y-[1px] active:translate-y-[1px]"
                   >
                     <Money size={24} weight="duotone" className="mr-2" />
@@ -629,7 +666,7 @@ export function POSTerminal({
                   <Button
                     size="lg"
                     onClick={() => handleSubmit("QRIS")}
-                    disabled={!qrisEnabled || isPending || cart.length === 0}
+                    disabled={!qrisEnabled || isPending || paymentPending || Boolean(txResult?.success) || cart.length === 0 || (retryOnly && paymentMethod !== "QRIS")}
                     title={!qrisEnabled ? qrisDisabledReason : undefined}
                     className="h-12 text-base font-bold shadow-sm transition-all hover:-translate-y-[1px] active:translate-y-[1px]"
                   >

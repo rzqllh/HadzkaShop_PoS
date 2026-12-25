@@ -19,3 +19,13 @@ export function parseExportFilters(value: unknown) {
   const status = parsed.status && parsed.status !== "ALL" ? exportStatus.parse(parsed.status) : undefined;
   return { ...parsed, status };
 }
+
+export function transactionBusinessDateRange(startDate?: string, endDate?: string) {
+  function date(value?: string) {
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+    const parsed = new Date(value + "T00:00:00.000Z");
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value ? parsed : undefined;
+  }
+  const gte = date(startDate), lte = date(endDate);
+  return gte || lte ? { ...(gte ? { gte } : {}), ...(lte ? { lte } : {}) } : undefined;
+}

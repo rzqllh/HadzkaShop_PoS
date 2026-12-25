@@ -13,7 +13,7 @@ export async function GET() {
 
   const shopId = session.user.shopId;
 
-  const object = await getCopilotSuggestions(prisma, shopId);
+  const object = await getCopilotSuggestions(prisma, shopId, session.user.role);
 
   return Response.json(object);
 }

@@ -48,4 +48,5 @@ export type CheckoutActionResult = {
   status?: string;
   total?: string;
   snapToken?: string;
+  retryRequired?: boolean;
 };

@@ -16,6 +16,12 @@ import { listTransactions } from "../src/server/modules/transactions/transaction
 import { customersRepository } from "../src/server/modules/customers/customers.repository";
 import { customersService } from "../src/server/modules/customers/customers.service";
 
+import { categoryRepository, categoryService } from "../src/server/modules/categories";
+import { lookupCopilotProduct } from "../src/server/modules/copilot/copilot.repository";
+import { buildTransactionsCsv } from "../src/server/modules/transactions/transactions.service";
+
+import { getDashboard } from "../src/server/modules/dashboard/dashboard.service";
+
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 if (!databaseUrl) {
@@ -98,6 +104,80 @@ if (!databaseUrl) {
     } finally {
       await deleteFixtureShops([first.shop.id, other.shop.id]);
     }
+  });
+
+  test("checkout request cannot be reused by another cashier or changed payment/cart", async () => {
+    const fixture = await createFixture(5);
+    try {
+      const otherCashier = await db.user.create({ data: { shopId: fixture.shop.id, name: "Other", email: `${randomUUID()}@example.test`, role: "CASHIER" } });
+      const intent = cashInput(fixture.product.id);
+      const actor = { shopId: fixture.shop.id, userId: fixture.cashier.id };
+      const first = await checkoutWithDatabase(db, actor, intent);
+      await assert.rejects(() => checkoutWithDatabase(db, { ...actor, userId: otherCashier.id }, intent), /sudah digunakan/);
+      await assert.rejects(() => checkoutWithDatabase(db, actor, { ...intent, paymentMethod: "QRIS", amountPaid: undefined }), /sudah digunakan/);
+      await assert.rejects(() => checkoutWithDatabase(db, actor, { ...intent, items: [{ productId: fixture.product.id, quantity: 2 }], amountPaid: "20000" }), /sudah digunakan/);
+      assert.equal((await checkoutWithDatabase(db, actor, intent)).transactionId, first.transactionId);
+      assert.equal(await db.transaction.count({ where: { shopId: fixture.shop.id } }), 1);
+    } finally { await deleteFixtureShops([fixture.shop.id]); }
+  });
+
+  test("category removal is scoped to its owning shop and protects active products", async () => {
+    const first = await createFixture();
+    const other = await createFixture();
+    try {
+      const category = await db.category.create({ data: { shopId: first.shop.id, name: "Existing" } });
+      await db.product.update({ where: { id: first.product.id }, data: { categoryId: category.id } });
+      const service = categoryService(categoryRepository(db));
+      const foreign = await service.removeIfUnused(other.shop.id, category.id);
+      assert.equal(foreign.success, false);
+      assert.equal(!foreign.success && foreign.code, "NOT_FOUND");
+      const inUse = await service.removeIfUnused(first.shop.id, category.id);
+      assert.equal(inUse.success, false);
+      assert.equal(!inUse.success && inUse.code, "CONFLICT");
+      await db.product.update({ where: { id: first.product.id }, data: { isActive: false } });
+      assert.equal((await service.removeIfUnused(first.shop.id, category.id)).success, true);
+    } finally { await deleteFixtureShops([first.shop.id, other.shop.id]); }
+  });
+
+  test("Copilot resolves exact SKU but refuses ambiguous or archived stock targets", async () => {
+    const fixture = await createFixture(2);
+    try {
+      const second = await db.product.create({ data: { shopId: fixture.shop.id, name: "Last item deluxe", sku: randomUUID(), price: 8000 } });
+      assert.equal((await lookupCopilotProduct(db, fixture.shop.id, "Last")).kind, "ambiguous");
+      const exact = await lookupCopilotProduct(db, fixture.shop.id, fixture.product.sku);
+      assert.equal(exact.kind === "match" && exact.product.id, fixture.product.id);
+      await db.product.update({ where: { id: second.id }, data: { isActive: false } });
+      assert.equal((await lookupCopilotProduct(db, fixture.shop.id, second.sku)).kind, "notFound");
+      await assert.rejects(() => adjustInventory(db, { shopId: fixture.shop.id, productId: second.id, userId: fixture.cashier.id,
+        mode: "ADD", quantity: 5, reason: "test", requireActive: true }), /tidak ditemukan/);
+    } finally { await deleteFixtureShops([fixture.shop.id]); }
+  });
+
+  test("transaction CSV reports sold units and escapes cashier text safely", async () => {
+    const fixture = await createFixture(5);
+    try {
+      await db.user.update({ where: { id: fixture.cashier.id }, data: { name: '=Example, "cashier"' } });
+      await checkoutWithDatabase(db, { shopId: fixture.shop.id, userId: fixture.cashier.id },
+        { ...cashInput(fixture.product.id), items: [{ productId: fixture.product.id, quantity: 3 }], amountPaid: "30000" });
+      const csv = await buildTransactionsCsv(db, fixture.shop.id);
+      assert.match(csv, /Items Sold\r\n/);
+      assert.ok(csv.includes(`"'=Example, ""cashier"""`));
+      assert.ok(csv.endsWith(",3"));
+    } finally { await deleteFixtureShops([fixture.shop.id]); }
+  });
+
+  test("dashboard and transaction filters use shop business date across UTC midnight", async () => {
+    const fixture = await createFixture(5);
+    try {
+      const actor = { shopId: fixture.shop.id, userId: fixture.cashier.id };
+      await checkoutWithDatabase(db, actor, cashInput(fixture.product.id), new Date("2026-12-24T16:50:00.000Z"));
+      await checkoutWithDatabase(db, actor, cashInput(fixture.product.id), new Date("2026-12-24T17:05:00.000Z"));
+      const dashboard = await getDashboard(db, fixture.shop.id, new Date("2026-12-24T17:10:00.000Z"));
+      assert.equal(dashboard.todayTxCount, 1);
+      assert.equal(dashboard.revenue, 10000);
+      assert.equal(dashboard.last7Days.at(-1)?.revenue, 10000);
+      assert.equal((await listTransactions(db, fixture.shop.id, { startDate: "2026-12-25", endDate: "2026-12-25" })).totalCount, 1);
+    } finally { await deleteFixtureShops([fixture.shop.id]); }
   });
 
   test("two parallel cash checkouts for the last unit produce one sale", async () => {

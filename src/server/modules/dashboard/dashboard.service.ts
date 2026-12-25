@@ -1,12 +1,12 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { loadDashboardRows } from "./dashboard.repository";
-export async function getDashboard(db: PrismaClient, shopId: string) {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const sevenDaysAgo = new Date();
-  sevenDaysAgo.setDate(today.getDate() - 6);
-  sevenDaysAgo.setHours(0, 0, 0, 0);
+import { getBusinessDate } from "@/server/modules/checkout/money";
+import { readShopTimeZone } from "@/server/modules/shop/shop.repository";
+export async function getDashboard(db: PrismaClient, shopId: string, now = new Date()) {
+  const { timeZone } = await readShopTimeZone(db, shopId);
+  const today = getBusinessDate(now, timeZone);
+  const sevenDaysAgo = new Date(today);
+  sevenDaysAgo.setUTCDate(today.getUTCDate() - 6);
 
   const [productCount, todayTxCount, todayRevenueObj, recentTxs, weekTxs, todayFullTxs] = await loadDashboardRows(db, shopId, today, sevenDaysAgo);
   const revenue = Number(todayRevenueObj._sum.total ?? 0);
@@ -20,11 +20,11 @@ export async function getDashboard(db: PrismaClient, shopId: string) {
     todayProfit += (netRevenue - cogs);
 
     for (const item of tx.items) {
-      if (!item.product) continue;
-      const existing = productSalesMap.get(item.product.name) || { name: item.product.name, quantity: 0, revenue: 0 };
+      const key = item.productId ?? item.productName;
+      const existing = productSalesMap.get(key) || { name: item.productName, quantity: 0, revenue: 0 };
       existing.quantity += item.quantity;
       existing.revenue += Number(item.subtotal);
-      productSalesMap.set(item.product.name, existing);
+      productSalesMap.set(key, existing);
     }
   }
 
@@ -35,21 +35,21 @@ export async function getDashboard(db: PrismaClient, shopId: string) {
   // Calculate 7 days revenue map
   const last7Days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date(sevenDaysAgo);
-    d.setDate(d.getDate() + i);
+    d.setUTCDate(d.getUTCDate() + i);
     return {
       date: d,
-      label: d.toLocaleDateString("id-ID", { weekday: "short" }),
+      label: d.toLocaleDateString("id-ID", { weekday: "short", timeZone: "UTC" }),
       revenue: 0,
     };
   });
 
   for (const tx of weekTxs) {
-    const txDateStr = tx.createdAt.toISOString().split('T')[0];
+    const txDateStr = tx.businessDate.toISOString().split('T')[0];
     const day = last7Days.find((d) => d.date.toISOString().split('T')[0] === txDateStr);
     if (day) day.revenue += Number(tx.total);
   }
 
   const maxRevenue = Math.max(...last7Days.map((d) => d.revenue), 1);
 
-  return { productCount, todayTxCount, revenue, todayProfit, topSellingProducts, last7Days, maxRevenue, recentTxs };
+  return { today, timeZone, productCount, todayTxCount, revenue, todayProfit, topSellingProducts, last7Days, maxRevenue, recentTxs };
 }

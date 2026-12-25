@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfirmActionDialog } from "@/components/ui/confirm-action-dialog";
 import { useState } from "react";
 import { api } from "@/trpc/react";
 import { toast } from "@/lib/toast";
@@ -40,6 +41,7 @@ export function CustomersClient() {
   const { data: customers, isLoading } = api.customers.getAll.useQuery();
   const utils = api.useUtils();
   
+  const [confirmTarget, setConfirmTarget] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -159,9 +161,7 @@ export function CustomersClient() {
             variant="ghost"
             size="icon"
             onClick={() => {
-              if (confirm("Hapus pelanggan ini?")) {
-                deleteMutation.mutate({ id: row.id });
-              }
+              setConfirmTarget(row.id);
             }}
           >
             <Trash2 className="w-4 h-4 text-destructive" />
@@ -324,6 +324,10 @@ export function CustomersClient() {
           )}
         </DialogContent>
       </Dialog>
+      <ConfirmActionDialog open={Boolean(confirmTarget)} title="Hapus pelanggan?"
+        description="Data pelanggan akan dihapus. Pastikan pilihan ini benar." actionLabel="Hapus pelanggan"
+        pending={deleteMutation.isPending} onCancel={()=>setConfirmTarget(null)}
+        onConfirm={()=>{ if(confirmTarget) deleteMutation.mutate({id:confirmTarget},{onSuccess:()=>setConfirmTarget(null)}); }}/>
     </div>
   );
 }

@@ -1,3 +1,5 @@
+import { getBusinessDate } from "@/server/modules/checkout/money";
+import { readShopTimeZone } from "@/server/modules/shop/shop.repository";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { readGoogleApiKey } from '@/server/config/env';
@@ -15,28 +17,32 @@ export function streamCopilot(db: PrismaClient, actor: { shopId: string; userId:
       getInventory: tool({
         description: 'Get the current stock of a product by SKU or Name',
         inputSchema: z.object({
-          productNameOrSku: z.string(),
+          productNameOrSku: z.string().trim().min(1).max(120),
         }),
         execute: async (args: { productNameOrSku: string }) => {
-          const product = await lookupCopilotProduct(db, shopId, args.productNameOrSku);
-          if (!product) return 'Product not found';
-          return { stock: product.stock, name: product.name, sku: product.sku, price: Number(product.price) };
+          const lookup = await lookupCopilotProduct(db, shopId, args.productNameOrSku);
+          if (lookup.kind === "notFound") return 'Product not found';
+          if (lookup.kind === "ambiguous") return { error: "Beberapa produk cocok. Tentukan SKU yang tepat.", matches: lookup.matches };
+          const product = lookup.product;
+          return { availableStock: product.stock - product.reservedStock, ...(role === "OWNER" ? { stock: product.stock, reservedStock: product.reservedStock } : {}), name: product.name, sku: product.sku, price: Number(product.price) };
         },
       }),
       addStock: tool({
         description: 'Add physical stock to a product when new items arrive from a supplier.',
         inputSchema: z.object({
-          productNameOrSku: z.string(),
-          quantity: z.number().int().positive(),
-          reason: z.string().optional(),
+          productNameOrSku: z.string().trim().min(1).max(120),
+          quantity: z.number().int().positive().max(2_147_483_647),
+          reason: z.string().trim().max(1000).optional(),
         }),
         execute: async (args: { productNameOrSku: string; quantity: number; reason?: string }) => {
           if (role !== 'OWNER') {
             return 'Permission denied: Only OWNER can add stock.';
           }
 
-          const product = await lookupCopilotProduct(db, shopId, args.productNameOrSku);
-          if (!product) return 'Product not found';
+          const lookup = await lookupCopilotProduct(db, shopId, args.productNameOrSku);
+          if (lookup.kind === "notFound") return 'Product not found';
+          if (lookup.kind === "ambiguous") return { error: "Beberapa produk cocok. Tentukan SKU yang tepat.", matches: lookup.matches };
+          const product = lookup.product;
 
           try {
             const updated = await adjustInventory(db, {
@@ -46,6 +52,7 @@ export function streamCopilot(db: PrismaClient, actor: { shopId: string; userId:
               mode: "ADD",
               quantity: args.quantity,
               reason: args.reason || "AI Copilot added stock",
+              requireActive: true,
             });
             return `Added ${args.quantity} to ${product.name}. New stock is ${updated.stock}.`;
           } catch {
@@ -57,8 +64,9 @@ export function streamCopilot(db: PrismaClient, actor: { shopId: string; userId:
         description: 'Get aggregated sales data for today',
         inputSchema: z.object({}),
         execute: async () => {
-          const today = new Date();
-          today.setHours(0, 0, 0, 0);
+          if (role !== "OWNER") return "Permission denied: Hanya pemilik yang dapat melihat ringkasan penjualan.";
+          const { timeZone } = await readShopTimeZone(db, shopId);
+          const today = getBusinessDate(new Date(), timeZone);
 
           const transactions = await loadCopilotSales(db, shopId, today);
 

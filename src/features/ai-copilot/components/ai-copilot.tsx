@@ -32,7 +32,7 @@ export function AICopilot() {
   const [suggestions, setSuggestions] = useState<{label: string, prompt: string, emoji: string}[] | null>(null);
   const [isGeneratingSuggestions, setIsGeneratingSuggestions] = useState(false);
   
-  const { messages, status, sendMessage, setMessages } = useChat({});
+  const { messages, status, error, sendMessage, setMessages } = useChat({});
   
   const isLoading = status === 'submitted' || status === 'streaming';
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -46,26 +46,12 @@ export function AICopilot() {
   async function loadSuggestions() {
     if (messages.length > 0 || suggestions || isGeneratingSuggestions) return;
 
-    const cached = sessionStorage.getItem("ai-copilot-suggestions");
-    if (cached) {
-      try {
-        setSuggestions(JSON.parse(cached));
-        return;
-      } catch (error) {
-        console.error("Failed to parse cached suggestions", error);
-      }
-    }
-
     setIsGeneratingSuggestions(true);
     try {
       const response = await fetch("/api/chat/suggestions");
       const data = await response.json();
       if (data?.suggestions) {
         setSuggestions(data.suggestions);
-        sessionStorage.setItem(
-          "ai-copilot-suggestions",
-          JSON.stringify(data.suggestions),
-        );
       }
     } catch (error) {
       console.error("Failed to load AI suggestions", error);
@@ -82,12 +68,13 @@ export function AICopilot() {
 
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!input.trim() || isLoading) return;
+    if (!input.trim() || isLoading || messages.length >= 99) return;
     sendMessage({ role: 'user', parts: [{ type: 'text', text: input }] });
     setInput("");
   };
 
   const handleShortcut = (text: string) => {
+    if (isLoading || messages.length >= 99) return;
     sendMessage({ role: 'user', parts: [{ type: 'text', text }] });
   };
 
@@ -106,7 +93,7 @@ export function AICopilot() {
             exit={{ opacity: 0, y: 15, scale: 0.97 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
           >
-            <Card className="w-[380px] sm:w-[420px] h-[540px] flex flex-col overflow-hidden shadow-2xl border-border bg-background rounded-2xl">
+            <Card className="w-[min(380px,calc(100vw-2rem))] sm:w-[420px] h-[min(540px,calc(100dvh-6rem))] flex flex-col overflow-hidden shadow-2xl border-border bg-background rounded-2xl">
               <div className="p-4 border-b bg-background flex items-center justify-between shrink-0">
                 <div className="flex items-center space-x-3">
                   <div className="p-2 bg-primary rounded-md text-primary-foreground shadow-sm">
@@ -248,6 +235,8 @@ export function AICopilot() {
                       <span>Berpikir...</span>
                     </div>
                   )}
+                  {error && <p role="alert" className="rounded-md bg-destructive/10 p-3 text-xs text-destructive">Pesan belum berhasil diproses. Coba lagi atau mulai percakapan baru.</p>}
+                  {messages.length >= 99 && <p role="status" className="text-xs text-muted-foreground">Percakapan sudah panjang. Hapus riwayat untuk memulai percakapan baru.</p>}
                   <div ref={scrollRef} className="h-1" />
                 </div>
               </ScrollArea>
@@ -262,9 +251,10 @@ export function AICopilot() {
                     onChange={(e) => setInput(e.target.value)}
                     placeholder="Tanya AI Copilot..."
                     className="flex-1 bg-muted/30 border-muted focus-visible:ring-1 focus-visible:ring-primary shadow-inner rounded-full px-4 h-10 text-sm"
-                    disabled={isLoading}
+                    disabled={isLoading || messages.length >= 99}
+                    maxLength={4000}
                   />
-                  <Button type="submit" size="icon" disabled={!input.trim() || isLoading} className="h-10 w-10 rounded-full shrink-0 shadow-sm transition-transform active:scale-95">
+                  <Button type="submit" size="icon" disabled={!input.trim() || isLoading || messages.length >= 99} className="h-10 w-10 rounded-full shrink-0 shadow-sm transition-transform active:scale-95">
                     <Send className="w-4 h-4 ml-0.5" />
                     <span className="sr-only">Send</span>
                   </Button>

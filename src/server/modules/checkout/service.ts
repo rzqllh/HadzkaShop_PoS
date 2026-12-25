@@ -53,6 +53,10 @@ function resultFromTransaction(
   };
 }
 
+export class CheckoutIntentConflict extends Error {
+  constructor() { super("Permintaan pembayaran sudah digunakan untuk transaksi lain."); }
+}
+
 export async function checkoutWithDatabase(
   db: PrismaClient,
   actor: CheckoutActor,
@@ -77,8 +81,8 @@ export async function checkoutWithDatabase(
             clientRequestId: input.clientRequestId,
           },
         },
+        include: { items: { select: { productId: true, quantity: true } } },
       });
-      if (existing) return resultFromTransaction(existing, true);
 
       const [shop, cashier] = await Promise.all([
         tx.shop.findUnique({
@@ -95,6 +99,16 @@ export async function checkoutWithDatabase(
         }),
       ]);
       if (!shop || !cashier) throw new Error("Sesi kasir tidak valid");
+      if (existing) {
+        const previous = existing.items.map(item => ({ productId: item.productId, quantity: item.quantity }))
+          .sort((a, b) => (a.productId ?? "").localeCompare(b.productId ?? ""));
+        if (existing.cashierId !== actor.userId || existing.paymentMethod !== input.paymentMethod ||
+            existing.customerId !== (input.customerId ?? null) ||
+            JSON.stringify(previous) !== JSON.stringify(requestedItems)) {
+          throw new CheckoutIntentConflict();
+        }
+        return resultFromTransaction(existing, true);
+      }
 
       if (input.customerId) {
         const customer = await tx.customer.findFirst({

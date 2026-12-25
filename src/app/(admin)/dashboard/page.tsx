@@ -11,7 +11,7 @@ export default async function DashboardPage() {
 
   const shopId = session.user.shopId;
   
-  const { productCount, todayTxCount, revenue, todayProfit, topSellingProducts, last7Days, maxRevenue, recentTxs } = await getDashboard(prisma, shopId);
+  const { today, timeZone, productCount, todayTxCount, revenue, todayProfit, topSellingProducts, last7Days, maxRevenue, recentTxs } = await getDashboard(prisma, shopId);
 
   const formatIDR = (n: number) =>
     new Intl.NumberFormat("id-ID", {
@@ -25,7 +25,7 @@ export default async function DashboardPage() {
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">Ringkasan</h1>
         <p className="text-base text-muted-foreground mt-1">
-          Ringkasan untuk {new Date().toLocaleDateString("id-ID", { weekday: "long", year: "numeric", month: "long", day: "numeric" })}
+          Ringkasan untuk {today.toLocaleDateString("id-ID", { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" })}
         </p>
       </div>
 
@@ -99,7 +99,7 @@ export default async function DashboardPage() {
                   <div>
                     <p className="font-medium text-sm">{tx.transactionNumber}</p>
                     <p className="text-xs text-muted-foreground">
-                      {tx.createdAt.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })} • {tx.cashier.name}
+                      {tx.createdAt.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone })} • {tx.cashier.name}
                     </p>
                   </div>
                   <p className="font-semibold text-sm font-price">{formatIDR(Number(tx.total))}</p>

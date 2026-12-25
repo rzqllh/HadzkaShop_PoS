@@ -40,3 +40,10 @@ export function recoverCheckoutPayment(db: PrismaClient, shopId: string, transac
             select: { midtransSnapToken: true, status: true },
           });
 }
+
+export function findCheckoutAttempt(db: PrismaClient, shopId: string, cashierId: string, clientRequestId: string, paymentMethod: "CASH" | "QRIS") {
+  return db.transaction.findFirst({
+    where: { shopId, cashierId, clientRequestId, paymentMethod },
+    select: { id: true, transactionNumber: true, status: true, total: true, midtransSnapToken: true },
+  });
+}

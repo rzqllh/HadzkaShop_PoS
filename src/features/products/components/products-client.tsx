@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfirmActionDialog } from "@/components/ui/confirm-action-dialog";
 import { useState } from "react";
 import { api } from "@/trpc/react";
 import { toast } from "@/lib/toast";
@@ -55,6 +56,7 @@ export function ProductsClient() {
   const { data: categories } = api.categories.getAll.useQuery();
   const utils = api.useUtils();
   
+  const [confirmTarget, setConfirmTarget] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [adjustStockId, setAdjustStockId] = useState<string | null>(null);
@@ -148,9 +150,7 @@ export function ProductsClient() {
   };
 
   const handleDelete = (id: string) => {
-    if (confirm("Hapus produk ini? Transaksi sebelumnya yang menggunakan produk ini tidak akan terpengaruh.")) {
-      deleteMutation.mutate({ id });
-    }
+    setConfirmTarget(id);
   };
 
   const openNewDialog = () => {
@@ -448,6 +448,10 @@ export function ProductsClient() {
         isLoading={isLoadingProducts} 
         emptyMessage="Tidak ada produk ditemukan." 
       />
+      <ConfirmActionDialog open={Boolean(confirmTarget)} title="Arsipkan produk?"
+        description="Produk tidak lagi dapat dijual. Riwayat transaksi tetap tersimpan." actionLabel="Arsipkan produk"
+        pending={deleteMutation.isPending} onCancel={()=>setConfirmTarget(null)}
+        onConfirm={()=>{ if(confirmTarget) deleteMutation.mutate({id:confirmTarget},{onSuccess:()=>setConfirmTarget(null)}); }}/>
     </div>
   );
 }

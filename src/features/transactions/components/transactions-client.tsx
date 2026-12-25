@@ -133,13 +133,15 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
     const id = voidTargetId;
     setVoidDialogOpen(false);
 
-    const res = await voidTransactionAction(id);
-    if (!res.success) {
-      toast.error(res.message);
-    } else {
-      toast.success(res.message);
+    try {
+      const res = await voidTransactionAction(id);
+      if (!res.success) toast.error(res.message);
+      else toast.success(res.message);
+    } catch {
+      toast.error("Transaksi belum dapat dibatalkan. Coba lagi.");
+    } finally {
+      setIsVoiding(null);
     }
-    setIsVoiding(null);
   }
 
   async function handleExport() {
@@ -158,6 +160,7 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      URL.revokeObjectURL(url);
     } catch (err: any /* eslint-disable-line @typescript-eslint/no-explicit-any */) {
       toast.error(err.message || "Failed to export CSV");
     } finally {

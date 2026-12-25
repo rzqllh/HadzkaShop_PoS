@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfirmActionDialog } from "@/components/ui/confirm-action-dialog";
 import { useState } from "react";
 import { api } from "@/trpc/react";
 import { toast } from "@/lib/toast";
@@ -19,6 +20,7 @@ export function CategoriesClient() {
   const { data: categories, isLoading } = api.categories.getAll.useQuery();
   const utils = api.useUtils();
   
+  const [confirmTarget, setConfirmTarget] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -70,9 +72,7 @@ export function CategoriesClient() {
   };
 
   const handleDelete = (id: string) => {
-    if (confirm("Hapus kategori ini? Pastikan tidak ada produk yang menggunakan kategori ini.")) {
-      deleteMutation.mutate({ id });
-    }
+    setConfirmTarget(id);
   };
 
   const openNewDialog = () => {
@@ -163,6 +163,10 @@ export function CategoriesClient() {
         isLoading={isLoading} 
         emptyMessage="Belum ada kategori." 
       />
+      <ConfirmActionDialog open={Boolean(confirmTarget)} title="Hapus kategori?"
+        description="Kategori yang masih memiliki produk aktif tidak dapat dihapus." actionLabel="Hapus kategori"
+        pending={deleteMutation.isPending} onCancel={()=>setConfirmTarget(null)}
+        onConfirm={()=>{ if(confirmTarget) deleteMutation.mutate({id:confirmTarget},{onSuccess:()=>setConfirmTarget(null)}); }}/>
     </div>
   );
 }

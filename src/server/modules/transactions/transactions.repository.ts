@@ -1,5 +1,5 @@
 import type { PrismaClient, Prisma } from "@/generated/prisma/client";
-import { parseListFilters, parseExportFilters, type TransactionFilters } from "./transactions.schema";
+import { parseListFilters, parseExportFilters, transactionBusinessDateRange, type TransactionFilters } from "./transactions.schema";
 export async function listTransactions(db: PrismaClient, shopId: string, input: TransactionFilters) {
   const params = parseListFilters(input);
   const page = params.page;
@@ -13,24 +13,8 @@ export async function listTransactions(db: PrismaClient, shopId: string, input: 
     where.status = params.status;
   }
 
-  if (params.startDate || params.endDate) {
-    where.createdAt = {};
-    if (params.startDate) {
-      const start = new Date(params.startDate);
-      if (!isNaN(start.getTime())) {
-        start.setHours(0, 0, 0, 0);
-        where.createdAt.gte = start;
-      }
-    }
-    if (params.endDate) {
-      const end = new Date(params.endDate);
-      if (!isNaN(end.getTime())) {
-        end.setHours(0, 0, 0, 0);
-        end.setDate(end.getDate() + 1);
-        where.createdAt.lt = end;
-      }
-    }
-  }
+  const dateRange = transactionBusinessDateRange(params.startDate, params.endDate);
+  if (dateRange) where.businessDate = dateRange;
 
   const [transactions, totalCount] = await Promise.all([
     db.transaction.findMany({
@@ -78,31 +62,13 @@ export async function exportTransactionRows(db: PrismaClient, shopId: string, st
   const filters = parseExportFilters({ startDate, endDate, status });
   const where: Prisma.TransactionWhereInput = { shopId };
   if (filters.status) where.status = filters.status;
-  startDate = filters.startDate;
-  endDate = filters.endDate;
-  if (startDate || endDate) {
-    where.createdAt = {};
-    if (startDate) {
-      const start = new Date(startDate);
-      if (!isNaN(start.getTime())) {
-        start.setHours(0, 0, 0, 0);
-        where.createdAt.gte = start;
-      }
-    }
-    if (endDate) {
-      const end = new Date(endDate);
-      if (!isNaN(end.getTime())) {
-        end.setHours(0, 0, 0, 0);
-        end.setDate(end.getDate() + 1);
-        where.createdAt.lt = end;
-      }
-    }
-  }
+  const dateRange = transactionBusinessDateRange(filters.startDate, filters.endDate);
+  if (dateRange) where.businessDate = dateRange;
 
   return await db.transaction.findMany({
     where,
     orderBy: { createdAt: "desc" },
-    include: { cashier: true }
+    include: { cashier: true, items: { select: { quantity: true } } }
   });
 
 }

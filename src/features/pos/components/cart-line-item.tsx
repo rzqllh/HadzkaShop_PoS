@@ -18,9 +18,10 @@ interface CartItem<T extends BaseProduct> {
 interface CartLineItemProps<T extends BaseProduct> {
   item: CartItem<T>;
   onUpdateQty: (productId: string, newQty: number) => void;
+  disabled?: boolean;
 }
 
-export function CartLineItem<T extends BaseProduct>({ item, onUpdateQty }: CartLineItemProps<T>) {
+export function CartLineItem<T extends BaseProduct>({ item, onUpdateQty, disabled = false }: CartLineItemProps<T>) {
   return (
     <div className="flex items-center gap-4 p-4 transition-colors hover:bg-muted/30">
       {item.product.imageUrl ? (
@@ -49,6 +50,7 @@ export function CartLineItem<T extends BaseProduct>({ item, onUpdateQty }: CartL
           variant="ghost"
           size="icon"
           onClick={() => onUpdateQty(item.product.id, item.qty - 1)}
+          disabled={disabled}
           className="h-8 w-8 text-base rounded-md hover:bg-background shadow-sm"
           aria-label="Kurangi jumlah"
         >
@@ -61,7 +63,7 @@ export function CartLineItem<T extends BaseProduct>({ item, onUpdateQty }: CartL
           variant="ghost"
           size="icon"
           onClick={() => onUpdateQty(item.product.id, item.qty + 1)}
-          disabled={item.qty >= item.product.stock}
+          disabled={disabled || item.qty >= item.product.stock}
           className="h-8 w-8 text-base rounded-md hover:bg-background shadow-sm disabled:opacity-30"
           aria-label="Tambah jumlah"
         >
@@ -70,7 +72,7 @@ export function CartLineItem<T extends BaseProduct>({ item, onUpdateQty }: CartL
       </div>
       <div className="min-w-[90px] text-right flex-shrink-0">
         <span className="text-base font-price font-bold text-foreground">
-          {formatIDR(item.product.price * item.qty)}
+          {formatIDR(Math.round(item.product.price) * item.qty)}
         </span>
       </div>
     </div>

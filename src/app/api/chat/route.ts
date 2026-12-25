@@ -1,5 +1,5 @@
 import { convertToModelMessages } from 'ai';
-import { parseCopilotMessages } from '@/server/modules/copilot/copilot.schema';
+import { parseCopilotMessages, readCopilotBody } from '@/server/modules/copilot/copilot.schema';
 import { prisma } from '@/server/db';
 import { streamCopilot } from '@/server/modules/copilot/copilot.service';
 import { auth } from '@/auth';
@@ -16,8 +16,9 @@ export async function POST(req: Request) {
   const shopId = session.user.shopId;
   const userId = session.user.id;
 
-  const body = await req.json().catch(() => null);
-  const messages = await parseCopilotMessages(body);
+  const body = await readCopilotBody(req);
+  if (!body.ok) return new Response(body.status === 413 ? "Percakapan terlalu panjang. Mulai percakapan baru." : "Pesan tidak valid.", { status: body.status });
+  const messages = await parseCopilotMessages(body.body);
   if (!messages) return new Response('Invalid messages', { status: 400 });
   const coreMessages = await convertToModelMessages(messages);
 

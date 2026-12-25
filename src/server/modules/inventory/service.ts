@@ -108,6 +108,7 @@ export type AdjustmentInput = {
   mode: "ADD" | "SUBTRACT" | "SET";
   quantity: number;
   reason: string;
+  requireActive?: boolean;
 };
 
 export async function adjustInventoryInTransaction(
@@ -124,7 +125,7 @@ export async function adjustInventoryInTransaction(
   const [product] = await lockInventoryProducts(tx, input.shopId, [
     input.productId,
   ]);
-  if (!product) throw new Error("Produk tidak ditemukan");
+  if (!product || (input.requireActive && !product.isActive)) throw new Error("Produk tidak ditemukan");
 
   let newStock: number;
   let movementType: StockMovementType;
@@ -148,6 +149,8 @@ export async function adjustInventoryInTransaction(
     newStock = input.quantity;
     movementType = newStock > product.stock ? "ADD" : "SUBTRACT";
   }
+
+  if (!Number.isSafeInteger(newStock) || newStock > 2_147_483_647) throw new Error("Stok melebihi batas yang didukung");
 
   const updated = await tx.product.update({
     where: { id: product.id },

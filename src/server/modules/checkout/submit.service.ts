@@ -1,6 +1,6 @@
-import { loadCheckoutPayment, recoverCheckoutPayment } from "@/server/modules/checkout/pos.repository";
+import { loadCheckoutPayment, recoverCheckoutPayment, findCheckoutAttempt } from "@/server/modules/checkout/pos.repository";
 import type { PrismaClient } from "@/generated/prisma/client";
-import { checkoutWithDatabase } from "@/server/modules/checkout/service";
+import { checkoutWithDatabase, CheckoutIntentConflict } from "@/server/modules/checkout/service";
 import type { CheckoutInput, CheckoutActionResult } from "@/types/checkout";
 import {
   createMidtransClientFromEnv,
@@ -177,10 +177,22 @@ export async function submitCheckout(db: PrismaClient, actor: { shopId: string; 
       shopId: actor.shopId,
       error: error instanceof Error ? error.message : "unknown",
     });
-    return {
-      success: false,
-      message:
-        error instanceof Error ? error.message : "Transaksi gagal diproses.",
-    };
+    const message = error instanceof Error ? error.message : "Transaksi gagal diproses.";
+    if (error instanceof CheckoutIntentConflict) return { success: false, message };
+    // A response may be lost after commit. Confirm the scoped persisted attempt
+    // before telling the cashier to change the cart or issue a new request ID.
+    try {
+      const stored = await findCheckoutAttempt(db, actor.shopId, actor.userId, input.clientRequestId, input.paymentMethod);
+      if (stored) return {
+        success: ["COMPLETED", "CREATING_PAYMENT", "PENDING"].includes(stored.status),
+        message: stored.status === "COMPLETED" ? "Transaksi berhasil diselesaikan." :
+          ["CREATING_PAYMENT", "PENDING"].includes(stored.status) ? "Menunggu pembayaran terverifikasi." : message,
+        transactionId: stored.id, transactionNumber: stored.transactionNumber, status: stored.status,
+        total: stored.total.toFixed(0), snapToken: stored.midtransSnapToken ?? undefined,
+      };
+      return { success: false, message };
+    } catch {
+      return { success: false, retryRequired: true, message: "Status pembayaran belum diketahui. Coba lagi dengan transaksi yang sama." };
+    }
   }
 }

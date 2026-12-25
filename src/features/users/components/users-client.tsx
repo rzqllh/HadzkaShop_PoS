@@ -1,5 +1,6 @@
 "use client";
 
+import { ConfirmActionDialog } from "@/components/ui/confirm-action-dialog";
 import { useState } from "react";
 import { api } from "@/trpc/react";
 import { toast } from "@/lib/toast";
@@ -49,6 +50,7 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
   const { data: users, isLoading } = api.users.getAll.useQuery();
   const utils = api.useUtils();
   
+  const [confirmTarget, setConfirmTarget] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
@@ -137,9 +139,7 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
   };
 
   const handleDelete = (id: string) => {
-    if (confirm("Nonaktifkan pengguna ini? Mereka tidak akan bisa login lagi.")) {
-      deleteMutation.mutate({ id });
-    }
+    setConfirmTarget(id);
   };
 
   const openNewDialog = () => {
@@ -314,6 +314,10 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
         isLoading={isLoading} 
         emptyMessage="Belum ada pengguna lainnya." 
       />
+      <ConfirmActionDialog open={Boolean(confirmTarget)} title="Nonaktifkan pengguna?"
+        description="Pengguna akan kehilangan akses masuk ke toko." actionLabel="Nonaktifkan pengguna"
+        pending={deleteMutation.isPending} onCancel={()=>setConfirmTarget(null)}
+        onConfirm={()=>{ if(confirmTarget) deleteMutation.mutate({id:confirmTarget},{onSuccess:()=>setConfirmTarget(null)}); }}/>
     </div>
   );
 }
