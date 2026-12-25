@@ -12,7 +12,7 @@
     "start": "next start",
     "lint": "eslint src tests scripts --no-error-on-unmatched-pattern",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test --test-concurrency=1 tests/**/*.test.ts src/**/*.test.ts",
+    "test": "tsx --test --test-concurrency=1 \"tests/**/*.test.ts\" \"src/**/*.test.ts\"",
     "auth:backfill": "tsx scripts/backfill-auth-users.ts",
     "bootstrap:owner": "tsx scripts/bootstrap-owner.ts",
     "storage:provision": "tsx scripts/provision-product-images.ts",
