@@ -1,3 +1,4 @@
+import { readMidtransEnv, readMidtransServerKey } from "@/server/config/env";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
@@ -177,27 +178,14 @@ export function createMidtransClient(
   };
 }
 
-function required(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} belum dikonfigurasi`);
-  return value;
-}
-
 export function createMidtransClientFromEnv() {
-  const environment = required("MIDTRANS_ENV");
-  if (environment !== "sandbox" && environment !== "production") {
-    throw new Error("MIDTRANS_ENV harus sandbox atau production");
-  }
-  const appUrl = required("APP_URL");
-  const finishUrl = new URL("/pos", appUrl).toString();
-
+  const env = readMidtransEnv();
   return createMidtransClient({
-    environment,
-    serverKey: required("MIDTRANS_SERVER_KEY"),
-    finishUrl,
+    environment: env.MIDTRANS_ENV,
+    serverKey: env.MIDTRANS_SERVER_KEY,
+    finishUrl: new URL("/pos", env.APP_URL).toString(),
   });
 }
-
 export function midtransServerKey() {
-  return required("MIDTRANS_SERVER_KEY");
+  return readMidtransServerKey();
 }

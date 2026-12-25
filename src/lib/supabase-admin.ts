@@ -1,16 +1,12 @@
+import { readSupabaseAdminEnv } from "@/server/config/env";
 import { createClient } from "@supabase/supabase-js";
 import type { AuthAdminGateway } from "@/server/modules/users/service";
 
-function requireServerEnv(name: string) {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} belum dikonfigurasi`);
-  return value;
-}
-
 export function createSupabaseAdminClient() {
+  const env = readSupabaseAdminEnv();
   return createClient(
-    requireServerEnv("NEXT_PUBLIC_SUPABASE_URL"),
-    requireServerEnv("SUPABASE_SERVICE_ROLE_KEY"),
+    env.NEXT_PUBLIC_SUPABASE_URL,
+    env.SUPABASE_SERVICE_ROLE_KEY,
     {
       auth: {
         autoRefreshToken: false,

@@ -6,7 +6,9 @@ import { MagnifyingGlass, ShoppingCart, Trash, Money, QrCode, Bell } from "@phos
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { ProductCard, CartLineItem } from "@/features/pos";
+import { ProductCard } from "./product-card";
+import { CartLineItem } from "./cart-line-item";
+import type { CheckoutInput, CheckoutActionResult } from "@/types/checkout";
 
 // ── Types ──────────────────────────────────────────────
 type Category = { id: string; name: string };
@@ -45,6 +47,7 @@ type Props = {
   cashierRole: string;
   qrisEnabled: boolean;
   qrisDisabledReason: string;
+  submitTransactionAction: (input: CheckoutInput) => Promise<CheckoutActionResult>;
 };
 
 // ── Helpers ────────────────────────────────────────────
@@ -73,6 +76,7 @@ export function POSTerminal({
   cashierRole,
   qrisEnabled,
   qrisDisabledReason,
+  submitTransactionAction,
 }: Props) {
   // Cart state
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -284,9 +288,7 @@ export function POSTerminal({
 
     startTransition(async () => {
       clientRequestIdRef.current ??= crypto.randomUUID();
-      // Lazy import to keep the client bundle smaller if possible, or just use normal import.
-      const { submitTransaction } = await import("./actions");
-      const result = await submitTransaction({
+      const result = await submitTransactionAction({
         clientRequestId: clientRequestIdRef.current,
         items: cart.map((i) => ({
           productId: i.product.id,

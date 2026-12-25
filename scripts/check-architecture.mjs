@@ -15,6 +15,11 @@ for (const absolute of files(src)) {
   const ast = ts.createSourceFile(file, fs.readFileSync(absolute, "utf8"), ts.ScriptTarget.Latest, true);
   const inspect = (node) => {
     let name;
+    const isTransport = file.startsWith("app/") || file.startsWith("server/api/routers/");
+    if (isTransport && ts.isPropertyAccessExpression(node)) {
+      const base = node.expression.getText(ast);
+      if (base === "prisma" || base === "ctx.db") violations.push(file + " -> direct database access " + node.getText(ast));
+    }
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) name = node.moduleSpecifier.text;
     if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteral(node.arguments[0])) name = node.arguments[0].text;
     if (name && (name.startsWith("@/") || name.startsWith("."))) {
@@ -22,7 +27,7 @@ for (const absolute of files(src)) {
       const own = feature(file), other = feature(target);
       if (own && (target.startsWith("app/") || target.startsWith("server/"))) violations.push(file + " -> " + target);
       if (other && own !== other && target !== "features/" + other && target !== "features/" + other + "/index") violations.push(file + " -> private " + target);
-      if (file === "server/modules/categories/categories.service.ts" && (target.startsWith("app/") || target.startsWith("server/api/") || target.startsWith("server/db"))) violations.push(file + " -> " + target);
+      if (file.startsWith("server/modules/") && !file.endsWith(".test.ts") && (target.startsWith("app/") || target.startsWith("server/api/") || target.startsWith("server/db"))) violations.push(file + " -> " + target);
       if (file.startsWith("components/ui/") && other) violations.push(file + " -> feature " + target);
     }
     ts.forEachChild(node, inspect);
@@ -30,4 +35,4 @@ for (const absolute of files(src)) {
   inspect(ast);
 }
 if (violations.length) { console.error(violations.join("\n")); process.exit(1); }
-console.log("Feature public imports and migrated category layering OK");
+console.log("Feature public imports and transport database boundaries OK");

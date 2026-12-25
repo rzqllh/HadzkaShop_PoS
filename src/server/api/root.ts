@@ -4,7 +4,7 @@ import { categoriesRouter } from "./routers/categories";
 import { productsRouter } from "./routers/products";
 import { usersRouter } from "./routers/users";
 import { customersRouter } from "./routers/customers";
-import { stockMovementsRouter } from "./routers/stockMovements";
+import { stockMovementsRouter } from "./routers/stock-movements";
 
 export const appRouter = createTRPCRouter({
   shop: shopRouter,

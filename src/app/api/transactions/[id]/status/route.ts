@@ -1,6 +1,8 @@
+import { z } from "zod";
 import { NextResponse } from "next/server";
 
 import { auth } from "@/auth";
+import { getTransactionStatus } from "@/server/modules/transactions/transactions.repository";
 import { prisma } from "@/server/db";
 import { createMidtransClientFromEnv } from "@/server/modules/payments/midtrans/client";
 import { applyMidtransStatus } from "@/server/modules/payments/midtrans/transitions";
@@ -8,19 +10,10 @@ import { applyMidtransStatus } from "@/server/modules/payments/midtrans/transiti
 type RouteContext = { params: Promise<{ id: string }> };
 
 async function scopedTransaction(id: string) {
+  if (!z.string().min(1).safeParse(id).success) return null;
   const session = await auth();
   if (!session?.user) return null;
-  return prisma.transaction.findFirst({
-    where: { id, shopId: session.user.shopId },
-    select: {
-      id: true,
-      status: true,
-      paymentMethod: true,
-      midtransOrderId: true,
-      midtransSnapToken: true,
-      paymentExpiresAt: true,
-    },
-  });
+  return getTransactionStatus(prisma, session.user.shopId, id);
 }
 
 export async function GET(_request: Request, context: RouteContext) {

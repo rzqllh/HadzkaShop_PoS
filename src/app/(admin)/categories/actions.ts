@@ -1,5 +1,6 @@
 "use server";
 
+import { z } from "zod";
 import { prisma } from "@/server/db";
 import { auth } from "@/auth";
 import { revalidatePath } from "next/cache";
@@ -45,6 +46,7 @@ export async function updateCategory(
   prevState: CategoryFormState,
   formData: FormData
 ): Promise<CategoryFormState> {
+  if (!z.string().min(1).safeParse(id).success) return { success: false, message: "Invalid category ID." };
   const shopId = await getOwnerShopId();
   if (!shopId) return { message: "Unauthorized", success: false };
 
@@ -63,6 +65,7 @@ export async function updateCategory(
 }
 
 export async function deleteCategory(id: string): Promise<{ success: boolean; message: string }> {
+  if (!z.string().min(1).safeParse(id).success) return { success: false, message: "Invalid category ID." };
   const shopId = await getOwnerShopId();
   if (!shopId) return { success: false, message: "Unauthorized" };
 

@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { voidTransaction, exportTransactionsCsv } from "./actions";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { format } from "date-fns";
@@ -54,6 +53,8 @@ type Props = {
   totalCount: number;
   currentPage: number;
   pageSize: number;
+  voidTransactionAction: (id: string) => Promise<{ success: boolean; message: string }>;
+  exportTransactionsCsvAction: (startDate?: string, endDate?: string, status?: string) => Promise<string>;
 };
 
 function formatIDR(n: number) {
@@ -67,7 +68,7 @@ function formatDate(d: Date) {
   }).format(new Date(d));
 }
 
-export function TransactionsClient({ transactions, totalCount, currentPage, pageSize }: Props) {
+export function TransactionsClient({ transactions, totalCount, currentPage, pageSize, voidTransactionAction, exportTransactionsCsvAction }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -132,7 +133,7 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
     const id = voidTargetId;
     setVoidDialogOpen(false);
 
-    const res = await voidTransaction(id);
+    const res = await voidTransactionAction(id);
     if (!res.success) {
       toast.error(res.message);
     } else {
@@ -144,7 +145,7 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
   async function handleExport() {
     setIsExporting(true);
     try {
-      const csv = await exportTransactionsCsv(
+      const csv = await exportTransactionsCsvAction(
         searchParams.get("startDate") || undefined,
         searchParams.get("endDate") || undefined,
         searchParams.get("status") || undefined

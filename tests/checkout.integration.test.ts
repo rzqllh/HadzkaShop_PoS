@@ -10,6 +10,12 @@ import { checkoutWithDatabase } from "../src/server/modules/checkout/service";
 import { adjustInventory } from "../src/server/modules/inventory/service";
 import { voidCashTransactionWithDatabase } from "../src/server/modules/transactions/void";
 
+import { productsRepository } from "../src/server/modules/products/products.repository";
+import { getPosCatalog } from "../src/server/modules/checkout/pos.repository";
+import { listTransactions } from "../src/server/modules/transactions/transactions.repository";
+import { customersRepository } from "../src/server/modules/customers/customers.repository";
+import { customersService } from "../src/server/modules/customers/customers.service";
+
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 if (!databaseUrl) {
@@ -64,6 +70,35 @@ if (!databaseUrl) {
     await db.transaction.deleteMany({ where: { shopId: { in: shopIds } } });
     await db.shop.deleteMany({ where: { id: { in: shopIds } } });
   }
+
+  test("domain repositories preserve atomic stock movement and shop isolation", async () => {
+    const first = await createFixture();
+    const other = await createFixture();
+    try {
+      const repo = productsRepository(db);
+      const product = await repo.createWithStock(first.shop.id, {
+        name: "New product", sku: randomUUID(), price: 123,
+      }, { userId: first.cashier.id, quantity: 4, mode: "ADD", reason: "test" });
+      assert.equal(product.stock, 4);
+      await repo.updateWithStock(first.shop.id, product.id, { name: "Updated product" },
+        { userId: first.cashier.id, mode: "SET", quantity: 2, reason: "test" });
+      await assert.rejects(() => repo.updateWithStock(other.shop.id, product.id, { name: "Wrong shop" },
+        { userId: other.cashier.id, mode: "SET", quantity: 99, reason: "test" }));
+      const [, products] = await getPosCatalog(db, first.shop.id);
+      assert.equal(products.find(item => item.id === product.id)?.stock, 2);
+      assert.equal(products.some(item => item.id === other.product.id), false);
+      const customerRepo = customersRepository(db);
+      const customer = await customerRepo.create(first.shop.id, { name: "Buyer" });
+      assert.equal(await customersService(customerRepo).update(other.shop.id, { id: customer.id, name: "Wrong" }), null);
+      assert.equal(await customersService(customerRepo).remove(other.shop.id, customer.id), false);
+      assert.equal((await customersService(customerRepo).update(first.shop.id, { id: customer.id, name: "Updated buyer" }))?.name, "Updated buyer");
+      await checkoutWithDatabase(db, { shopId: first.shop.id, userId: first.cashier.id }, cashInput(first.product.id));
+      assert.equal((await listTransactions(db, first.shop.id, { status: "COMPLETED" })).totalCount, 1);
+      assert.equal((await listTransactions(db, other.shop.id, { status: "COMPLETED" })).totalCount, 0);
+    } finally {
+      await deleteFixtureShops([first.shop.id, other.shop.id]);
+    }
+  });
 
   test("two parallel cash checkouts for the last unit produce one sale", async () => {
     const fixture = await createFixture();
