@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { DataTable, Column } from "@/components/ui/data-table";
 import { toast } from "@/lib/toast";
+import { changeFilter, datePreset, filterDate } from "../filters";
 
 type Transaction = {
   id: string;
@@ -102,23 +103,14 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
     { header: "Total", className: "whitespace-nowrap text-right font-price font-semibold", cell: (tx) => formatIDR(tx.total) },
   ];
 
-  function updateFilter(key: string, value: string | null | undefined) {
-    const params = new URLSearchParams(searchParams);
-    if (value && value !== "ALL") params.set(key, value);
-    else params.delete(key);
-    params.set("page", "1"); // Reset to page 1 on filter change
-    router.push(`?${params.toString()}`);
+  function updateFilter(key: "page" | "startDate" | "endDate" | "status", value: string | null | undefined) {
+    router.push(`?${changeFilter(searchParams, key, value).toString()}`);
   }
 
-  function setPreset(days: number) {
-    const end = new Date();
-    const start = new Date();
-    start.setDate(start.getDate() - days);
-    
-    const params = new URLSearchParams(searchParams);
-    params.set("startDate", format(start, "yyyy-MM-dd"));
-    params.set("endDate", format(end, "yyyy-MM-dd"));
-    params.set("page", "1");
+  function setPreset(days: 1 | 7 | 30) {
+    const { startDate, endDate } = datePreset(days);
+    const params = changeFilter(searchParams, "startDate", startDate);
+    params.set("endDate", endDate);
     router.push(`?${params.toString()}`);
   }
 
@@ -171,38 +163,38 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
   return (
     <div className="flex flex-col flex-1 h-full min-h-0 space-y-4">
       {/* Filters */}
-      <div className="flex gap-4 items-end bg-card p-5 rounded-2xl border flex-shrink-0 shadow-sm">
-        <div className="flex flex-col gap-1.5 w-44">
+      <div className="transaction-filters">
+        <div className="transaction-filter">
           <label className="text-xs font-medium text-muted-foreground">Dari Tanggal</label>
           <DatePicker
-            date={searchParams.get("startDate") ? new Date(searchParams.get("startDate")!) : undefined}
+            date={filterDate(searchParams.get("startDate"))}
             setDate={(d) => updateFilter("startDate", d ? format(d, "yyyy-MM-dd") : "")}
             className="w-full"
             placeholder="Pilih tanggal mulai"
           />
         </div>
-        <div className="flex flex-col gap-1.5 w-44">
+        <div className="transaction-filter">
           <label className="text-xs font-medium text-muted-foreground">Sampai Tanggal</label>
           <DatePicker
-            date={searchParams.get("endDate") ? new Date(searchParams.get("endDate")!) : undefined}
+            date={filterDate(searchParams.get("endDate"))}
             setDate={(d) => updateFilter("endDate", d ? format(d, "yyyy-MM-dd") : "")}
             className="w-full"
             placeholder="Pilih tanggal akhir"
           />
         </div>
-        <div className="flex flex-col gap-1.5 w-48">
+        <div className="transaction-filter">
           <label className="text-xs font-medium text-muted-foreground">Status</label>
           <Select
             value={searchParams.get("status") || "ALL"}
             onValueChange={(val) => updateFilter("status", val)}
           >
             <SelectTrigger>
-              <SelectValue placeholder="All" />
+              <SelectValue placeholder="Semua" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">All</SelectItem>
-              <SelectItem value="COMPLETED">Completed</SelectItem>
-              <SelectItem value="CANCELLED">Voided / Cancelled</SelectItem>
+              <SelectItem value="ALL">Semua</SelectItem>
+              <SelectItem value="COMPLETED">Selesai</SelectItem>
+              <SelectItem value="CANCELLED">Dibatalkan</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -212,12 +204,12 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
             onClick={() => router.push("/transactions")}
             className="text-muted-foreground hover:text-foreground mb-0.5"
           >
-            Clear Filters
+            Hapus filter
           </Button>
         )}
-        <div className="ml-auto mb-0.5 flex gap-2">
+        <div className="transaction-tools">
           <div className="flex bg-muted/50 rounded-md p-1 items-center border hidden lg:flex">
-            <Button variant="ghost" size="sm" className="h-8 text-xs px-3" onClick={() => setPreset(0)}>Hari Ini</Button>
+            <Button variant="ghost" size="sm" className="h-8 text-xs px-3" onClick={() => setPreset(1)}>Hari Ini</Button>
             <Button variant="ghost" size="sm" className="h-8 text-xs px-3" onClick={() => setPreset(7)}>7 Hari</Button>
             <Button variant="ghost" size="sm" className="h-8 text-xs px-3" onClick={() => setPreset(30)}>30 Hari</Button>
           </div>
@@ -226,7 +218,7 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
             onClick={handleExport}
             disabled={isExporting}
           >
-            {isExporting ? "Mengekspor..." : "Export CSV"}
+            {isExporting ? "Mengekspor..." : "Ekspor CSV"}
           </Button>
         </div>
       </div>
@@ -235,7 +227,7 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
         columns={columns}
         data={transactions}
         isLoading={false}
-        emptyMessage="No transactions found."
+        emptyMessage="Tidak ada transaksi yang sesuai."
         pagination={{
           page: currentPage,
           pageSize: pageSize,
@@ -246,7 +238,7 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
           expandedId,
           onExpand: (id) => setExpandedId(expandedId === id ? null : id),
           renderExpanded: (tx) => (
-            <div className="p-6 flex gap-8">
+            <div className="p-3 sm:p-6 flex flex-col lg:flex-row gap-4 lg:gap-8">
               {/* Items List */}
               <div className="flex-1 space-y-3">
                 <h4 className="text-xs font-semibold uppercase text-muted-foreground mb-3 tracking-wider">Order Items</h4>
@@ -268,7 +260,7 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
                 )}
               </div>
               {/* Financial Summary */}
-              <div className="w-72 bg-background p-5 rounded-2xl border shadow-sm space-y-2 text-sm self-start">
+              <div className="w-full lg:w-72 bg-background p-5 rounded-2xl border shadow-sm space-y-2 text-sm self-start">
                 <div className="flex justify-between text-muted-foreground">
                   <span>Subtotal</span>
                   <span className="font-price">{formatIDR(tx.subtotal)}</span>

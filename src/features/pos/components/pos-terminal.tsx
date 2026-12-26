@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ProductCard } from "./product-card";
+import { isLowStock, matchesProduct } from "../catalog";
 import { CartLineItem } from "./cart-line-item";
 import type { CheckoutInput, CheckoutActionResult } from "@/types/checkout";
 
@@ -85,7 +86,7 @@ export function POSTerminal({
   const [cart, setCart] = useState<CartItem[]>([]);
 
   const lowStockCount = useMemo(() => {
-    return products.filter(p => p.stock <= (p.lowStockThreshold ?? shop.lowStockThreshold ?? 0)).length;
+    return products.filter(p => isLowStock(p, shop.lowStockThreshold ?? 0)).length;
   }, [products, shop.lowStockThreshold]);
   const [discountAmount, setDiscountAmount] = useState(0);
   const [taxOverride, setTaxOverride] = useState<number | null>(null);
@@ -149,20 +150,9 @@ export function POSTerminal({
 
   // Filtered products
   const filteredProducts = useMemo(() => {
-    let list = products;
-    if (activeCategoryId !== "all") {
-      list = list.filter((p) => p.category?.id === activeCategoryId);
-    }
-    if (showLowStock) list = list.filter(p => p.stock <= (p.lowStockThreshold ?? shop.lowStockThreshold ?? 0));
-    if (searchQ.trim()) {
-      const q = searchQ.toLowerCase();
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.sku.toLowerCase().includes(q)
-      );
-    }
-    return list;
+    return products.filter(product => matchesProduct(product, {
+      category: activeCategoryId, lowOnly: showLowStock, threshold: shop.lowStockThreshold ?? 0, query: searchQ,
+    }));
   }, [products, activeCategoryId, searchQ, showLowStock, shop.lowStockThreshold]);
 
   // Cart actions
@@ -363,10 +353,10 @@ export function POSTerminal({
     });
   }
   return (
-    <div className="flex flex-col min-h-dvh lg:h-dvh bg-background lg:overflow-hidden">
+    <div className="flex flex-col pos-workspace min-h-dvh lg:h-dvh lg:overflow-hidden">
 
       {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 lg:px-6 lg:h-16 border-b border-border bg-card flex-shrink-0">
+      <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 lg:px-6 lg:h-16 pos-header border-b border-border bg-card/90 flex-shrink-0">
         <div className="flex items-center gap-4 min-w-0 lg:w-1/4">
           <span className="font-bold text-lg">{shop.name}</span>
           <span className="text-sm text-muted-foreground hidden lg:inline truncate">
@@ -396,11 +386,7 @@ export function POSTerminal({
               <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-destructive rounded-full border-2 border-card" />
             )}
           </Button>
-          {cashierRole === "OWNER" && <Link href="/dashboard">
-            <Button variant="outline" size="sm" className="font-semibold shadow-sm hidden sm:flex">
-              Dashboard
-            </Button>
-          </Link>}
+          {cashierRole === "OWNER" && <Link href="/dashboard" className="register-link">Ringkasan</Link>}
         </div>
       </header>
 
@@ -409,11 +395,12 @@ export function POSTerminal({
         {/* ── LEFT: Product Panel ────────────────────── */}
         <div className="flex flex-col flex-1 lg:min-h-0 lg:overflow-hidden border-r border-border relative z-0">
           {/* Category filter */}
-          <div className="flex-shrink-0 px-6 py-4 border-b border-border bg-card">
+          <div className="flex-shrink-0 pos-category px-4 sm:px-6 py-3 border-b border-border bg-card">
             {categories.length > 0 && (
               <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
                 <Button
                   variant={activeCategoryId === "all" ? "default" : "secondary"}
+                  aria-pressed={activeCategoryId === "all"}
                   className="rounded-md font-semibold transition-all hover:-translate-y-[1px]"
                   onClick={() => setActiveCategoryId("all")}
                 >
@@ -423,6 +410,7 @@ export function POSTerminal({
                   <Button
                     key={cat.id}
                     variant={activeCategoryId === cat.id ? "default" : "secondary"}
+                    aria-pressed={activeCategoryId === cat.id}
                     className="rounded-md font-semibold transition-all hover:-translate-y-[1px]"
                     onClick={() => setActiveCategoryId(cat.id)}
                   >
@@ -434,14 +422,14 @@ export function POSTerminal({
           </div>
 
           {/* Product grid */}
-          <div className="flex-1 lg:overflow-y-auto p-3 sm:p-6 bg-muted/20">
+          <div className="flex-1 lg:overflow-y-auto pos-products p-3 sm:p-6">
             {filteredProducts.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
                 <MagnifyingGlass size={64} weight="duotone" className="mb-4 opacity-20" />
                 <p className="text-lg">Produk tidak ditemukan.</p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 sm:gap-6">
+              <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 sm:gap-4">
                 {filteredProducts.map((p) => {
                   const inCart = cart.find((i) => i.product.id === p.id);
                   return (
@@ -449,6 +437,7 @@ export function POSTerminal({
                       key={p.id}
                       product={p}
                       inCartQty={inCart?.qty}
+                      lowStockThreshold={shop.lowStockThreshold ?? 0}
                       onAddToCart={addToCart}
                       disabled={checkoutLocked}
                     />
@@ -460,7 +449,7 @@ export function POSTerminal({
         </div>
 
         {/* ── RIGHT: Cart Panel ──────────────────────── */}
-        <div className="w-full lg:w-[420px] flex-shrink-0 flex flex-col lg:min-h-0 bg-card border-t lg:border-l border-border relative z-10">
+        <div className="w-full lg:w-[420px] flex-shrink-0 flex flex-col lg:min-h-0 pos-cart bg-card border-t lg:border-l border-border relative z-10">
           {/* Success overlay */}
           {txResult?.success && (
             <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-success/10 border-2 border-success rounded-lg m-2">
