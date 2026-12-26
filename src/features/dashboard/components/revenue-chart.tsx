@@ -21,7 +21,7 @@ export function RevenueChart({ days }: { days: RevenueDay[] }) {
     <figure className="overview-panel weekly">
       <figcaption>
         <div>
-          <h2>Pendapatan 7 hari</h2>
+          <h2>Penjualan 7 hari</h2>
           {range && <p>{range} · Total <strong>{formatIDR(total!)}</strong></p>}
         </div>
         {selected && selected.revenue !== null && (
@@ -33,11 +33,11 @@ export function RevenueChart({ days }: { days: RevenueDay[] }) {
         )}
       </figcaption>
       {total === null ? (
-        <p className="list-empty" role="status">Data tujuh hari belum lengkap. Total belum tersedia.</p>
+        <p className="list-empty" role="status">Data penjualan tujuh hari belum lengkap.</p>
       ) : total === 0 ? (
-        <p className="list-empty">Belum ada pendapatan dalam tujuh hari ini.</p>
+        <p className="list-empty">Belum ada transaksi selesai dalam tujuh hari ini.</p>
       ) : (
-        <ol className="week-bars" aria-label="Pendapatan per hari">
+        <ol className="week-bars" aria-label="Penjualan per hari">
           {days.map((day, index) => {
             const id = day.date.toISOString();
             const exact = formatIDR(day.revenue!);

@@ -244,3 +244,36 @@
 .transaction-filter label { font-size:.78rem;color:var(--muted-foreground);font-weight:550; }
 .transaction-tools { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-left:auto; }
 @media(max-width:40rem) { .transaction-filter{max-width:none;flex:1 1 8rem} .transaction-tools{width:100%;margin-left:0;justify-content:space-between} }
+
+/* Preserve the approved grid; make the register actions usable in narrow panes. */
+.overview-context { color: var(--muted-foreground); font-size: .9rem; margin-top: .35rem; }
+.cart-line {display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,auto);grid-template-areas:"img name total" "img step step";gap:.5rem .75rem;align-items:start;padding:.65rem 0;border-bottom:1px solid var(--border)}
+.cart-line-image{grid-area:img;width:44px;height:54px}
+.cart-line-name{grid-area:name;overflow-wrap:anywhere}
+.cart-line-stepper{grid-area:step;justify-self:start}
+.cart-line-total{grid-area:total;max-width:9rem;overflow-wrap:anywhere}
+.pos-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:.6rem;padding:2rem 1rem;color:var(--muted-foreground)}
+.pos-empty h3{color:var(--foreground);font-weight:600}
+.pos-empty p{font-size:.875rem;max-width:27ch}
+.pos-mobile-cart{display:none}
+.pos-cart:focus-visible{outline:2px solid var(--primary);outline-offset:-2px}
+@media(max-width:63.99rem){
+.pos-header{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.65rem}
+.pos-header > :nth-child(2){grid-column:1/-1;grid-row:2;min-width:0;width:100%}
+.pos-mobile-cart{position:fixed;z-index:30;bottom:0;inset-inline:0;padding:.6rem 1rem calc(.6rem + env(safe-area-inset-bottom));display:flex;justify-content:space-between;align-items:center;gap:.75rem;background:var(--card);border-top:1px solid var(--border);box-shadow:0 -4px 18px #0001}
+.pos-workspace:has(.pos-mobile-cart){padding-bottom:calc(5rem + env(safe-area-inset-bottom))}
+.pos-mobile-cart strong{display:block;font-size:1.05rem;font-variant-numeric:tabular-nums}
+.pos-mobile-cart button{min-height:44px}
+}
+@media(max-width:22rem){.pos-header .register-link svg{display:none}.pos-header .register-link{padding-inline:.5rem}.cart-line{gap:.5rem}.cart-line-total{max-width:6rem;font-size:.85rem}}
+.pos-total {display:flex;justify-content:space-between;align-items:baseline;gap:.75rem;flex-wrap:wrap}
+.pos-cart .cart-line {padding-inline:1rem;}
+@media(max-width:47.99rem){
+  .transactions-list [data-slot="table"] {table-layout:fixed}
+  .transactions-list .transaction-reference{width:42%}
+  .transactions-list .transaction-reference-button{display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;height:auto;min-height:44px;width:100%;padding:.3rem;text-align:left;white-space:normal;overflow-wrap:anywhere;}
+  .transactions-list .transaction-reference-button > span{max-width:100%;overflow-wrap:anywhere}
+  .transactions-list .transaction-status{width:30%;white-space:normal;padding-inline:2px}
+  .transactions-list .transaction-status [data-slot="badge"]{height:auto;max-width:100%;white-space:normal;text-align:center;line-height:1.2;padding:.3rem .22rem;font-size:.69rem}
+  .transactions-list .transaction-amount{width:28%;white-space:normal;overflow-wrap:anywhere;font-size:.82rem}
+}

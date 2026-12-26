@@ -31,23 +31,24 @@ export function DashboardView({
   return (
     <div className="overview">
       <div className="overview-heading">
-        <h1 className="page-title">
-          {firstName ? <>Halo, {firstName}<span className="sr-only">. Ringkasan hari ini</span></> : "Ringkasan hari ini"}
-        </h1>
+        <div>
+          <h1 className="page-title">Ringkasan toko</h1>
+          <p className="overview-context">{firstName ? `Halo, ${firstName}. ` : ""}Aktivitas penjualan hari ini.</p>
+        </div>
         <time dateTime={today.toISOString().slice(0, 10)}>
           <CalendarBlank size={18} aria-hidden="true" />{businessDay}
         </time>
       </div>
 
       <dl className="metrics" aria-label="Ringkasan hari ini">
-        <StatCard title="Pendapatan" amount={revenue} currency icon={<Money size={19} />}>
-          <span>Hari ini</span>
+        <StatCard title="Penjualan hari ini" amount={revenue} currency icon={<Money size={19} />}>
+          <span>Total transaksi selesai</span>
         </StatCard>
-        <StatCard title="Transaksi" amount={todayTxCount} icon={<Receipt size={19} />}>
-          <span>Selesai hari ini</span>
+        <StatCard title="Transaksi selesai" amount={todayTxCount} icon={<Receipt size={19} />}>
+          <span>Jumlah transaksi hari ini</span>
         </StatCard>
-        <StatCard title="Estimasi laba" amount={todayProfit} currency icon={<ChartLineUp size={19} />}>
-          <span>Dari modal tercatat</span>
+        <StatCard title="Perkiraan laba kotor" amount={todayProfit} currency icon={<ChartLineUp size={19} />}>
+          <span>Harga barang − diskon − modal tercatat</span>
         </StatCard>
         <StatCard title="Produk aktif" amount={productCount} icon={<Package size={19} />}>
           <StockNotice />
@@ -59,8 +60,8 @@ export function DashboardView({
       <div className="overview-lists">
         <section aria-labelledby="top-items" className="overview-panel">
           <div className="overview-list-title">
-            <h2 id="top-items">Terlaris hari ini</h2>
-            <Link href="/products">Produk <ArrowUpRight aria-hidden="true" size={15} /></Link>
+            <h2 id="top-items">Produk terlaris</h2>
+            <Link href="/products">Lihat produk <ArrowUpRight aria-hidden="true" size={15} /></Link>
           </div>
           {topSellingProducts.length === 0 ? (
             <p className="list-empty">Belum ada produk yang terjual hari ini.</p>
@@ -82,7 +83,7 @@ export function DashboardView({
         <section aria-labelledby="last-sales" className="overview-panel">
           <div className="overview-list-title">
             <h2 id="last-sales">Transaksi terbaru</h2>
-            <Link href="/transactions">Riwayat <ArrowUpRight aria-hidden="true" size={15} /></Link>
+            <Link href="/transactions">Lihat semua <ArrowUpRight aria-hidden="true" size={15} /></Link>
           </div>
           {recentTxs.length === 0 ? (
             <p className="list-empty">Belum ada transaksi yang selesai.</p>
