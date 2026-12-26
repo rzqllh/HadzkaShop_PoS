@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
+@import "./store.css";
 @plugin "@tailwindcss/typography";
 @custom-variant dark (&:is(.dark *));
 
@@ -8,7 +9,7 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-inter);
-  --font-mono: var(--font-inter);
+  --font-mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
   --font-heading: var(--font-inter);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -54,148 +55,132 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* ── Light mode (Pink & Teal Complementary) ─────────────────────────────── */
 :root {
-  --radius: 0.75rem; /* 12px - Softer rounder UI */
-
-  /* Dominant Backgrounds (Soft Off-White/Pinkish grey, not pure white) */
-  --background: #FCFBFB;
-  --foreground: #042F2E; /* Teal 950 */
-
-  /* Surfaces */
-  --card: #FFFFFF; /* White surfaces for contrast against off-white background */
-  --card-foreground: #042F2E;
-  --popover: #FFFFFF;
-  --popover-foreground: #042F2E;
-
-  --secondary: #F1F5F9; /* Very soft slate */
-  --secondary-foreground: #0F766E; /* Teal 600 */
-  --muted: #F8FAFC; 
-  --muted-foreground: #64748B;
-  
-  --border: #F1F5F9; /* Extremely subtle soft border */
-  --input: #E2E8F0;
-
-  /* Accent & Primary */
-  --primary: #DB2777; /* Pink 600 */
-  --primary-foreground: #FFFFFF;
-  --accent: #FBCFE8; /* Pink 200 */
-  --accent-foreground: #BE185D; /* Pink 700 */
-  --ring: #DB2777;
-
-  /* Semantic */
-  --destructive: #EF4444;
-  --destructive-foreground: #FFFFFF;
-  --success: #10B981;
-  --success-foreground: #FFFFFF;
-  --warning: #F59E0B;
-  --warning-foreground: #FFFFFF;
-
-  /* Charts */
-  --chart-1: #DB2777;
-  --chart-2: #0D9488;
-  --chart-3: #F472B6;
-  --chart-4: #0F766E;
-  --chart-5: #115E59;
-
-  /* Sidebar */
-  --sidebar: #FCFBFB;
-  --sidebar-foreground: #042F2E;
-  --sidebar-primary: #DB2777;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #F1F5F9;
-  --sidebar-accent-foreground: #0F766E;
-  --sidebar-border: #F1F5F9;
-  --sidebar-ring: #DB2777;
+  color-scheme: light;
+  --radius: 0.625rem;
+  --paper: #faf9f5;
+  --ink: #191d1c;
+  --mint: #d7efe6;
+  --apricot: #fbe2d1;
+  --evergreen: #175943;
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: #fff;
+  --card-foreground: var(--ink);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary: #e9f3ed;
+  --secondary-foreground: #244a3b;
+  --muted: #f2f3ef;
+  --muted-foreground: #59625e;
+  --border: #dde2dc;
+  --input: #848b87;
+  --primary: var(--evergreen);
+  --primary-foreground: #fff;
+  --accent: #e1eee6;
+  --accent-foreground: #133b2e;
+  --ring: #097355;
+  --destructive: #ad3026;
+  --destructive-foreground: #fff;
+  --success: #136447;
+  --success-foreground: #fff;
+  --warning: #884413;
+  --warning-foreground: #fff;
+  --chart-1: #171c19;
+  --chart-2: #dfece4;
+  --chart-3: #bdcfc5;
+  --chart-4: #396a55;
+  --chart-5: #fae4ce;
+  --nav-bg: #1d211f;
+  --nav-text: #e3e8e4;
+  --mark-ink: #fff;
+  --mark-bg: #1c2420;
+  --surface-shadow: 0 2px 5px rgb(37 52 44 / 0.035), 0 0 0 1px rgb(37 52 44 / 0.045);
+  --surface-radius: 1.35rem;
+  --gutter: clamp(0.875rem, 3.25vw, 2.75rem);
+  --content-size: 80rem;
+  --sidebar: var(--background);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
-/* ── Dark mode (Pink & Teal Complementary) ─────────────────── */
 .dark {
-  /* Dominant */
-  --background: hsla(179, 100%, 10%, 0); /* Teal 950 */
-  --foreground: #F0FDFA; /* Teal 50 */
-
-  /* Surfaces */
-  --card: #134E4A; /* Teal 900 */
-  --card-foreground: #F0FDFA;
-  --popover: #134E4A;
-  --popover-foreground: #F0FDFA;
-
-  --secondary: #0F766E; /* Teal 600 */
-  --secondary-foreground: #F0FDFA;
-  --muted: #115E59; /* Teal 800 */
-  --muted-foreground: #99F6E4; /* Teal 200 */
-
-  --border: #0F766E;
-  --input: #0F766E;
-
-  /* Accent & Primary */
-  --primary: #F472B6; /* Pink 400 */
-  --primary-foreground: #020617; /* Very dark */
-  --accent: #BE185D; /* Pink 700 */
-  --accent-foreground: #FDF2F8; /* Pink 50 */
-  --ring: #F472B6;
-
-  /* Semantic */
-  --destructive: #EF4444;
-  --destructive-foreground: #FFFFFF;
-  --success: #10B981;
-  --success-foreground: #000000;
-  --warning: #F59E0B;
-  --warning-foreground: #000000;
-
-  /* Sidebar */
-  --sidebar: rgba(4, 47, 46, 0.95);
-  --sidebar-foreground: #F0FDFA;
-  --sidebar-primary: #F472B6;
-  --sidebar-primary-foreground: #020617;
-  --sidebar-accent: #134E4A;
-  --sidebar-accent-foreground: #F0FDFA;
-  --sidebar-border: #0F766E;
-  --sidebar-ring: #F472B6;
+  color-scheme: dark;
+  --paper: #141917;
+  --ink: #f2f6f2;
+  --mint: #18362c;
+  --apricot: #342923;
+  --evergreen: #afe8ce;
+  --card: #202723;
+  --secondary: #293e34;
+  --secondary-foreground: #d4f1e1;
+  --muted: #2a322e;
+  --muted-foreground: #b8c5bd;
+  --border: #3a4640;
+  --input: #849389;
+  --primary-foreground: #112e23;
+  --accent: #30473c;
+  --accent-foreground: #e4f8eb;
+  --ring: #a2e7c8;
+  --destructive: #ffaca3;
+  --destructive-foreground: #45190f;
+  --success: #99dfbe;
+  --success-foreground: #103326;
+  --warning: #fac18d;
+  --warning-foreground: #3b210f;
+  --chart-1: #d9f5e6;
+  --chart-2: #3c5046;
+  --chart-3: #455b50;
+  --chart-4: #8cceb0;
+  --chart-5: #463b2f;
+  --nav-bg: #0a0d0b;
+  --mark-ink: #15231d;
+  --mark-bg: #f2f6f2;
+  --surface-shadow: 0 0 0 1px rgb(255 255 255 / 0.07);
 }
 
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
+  * { @apply border-border; }
+  html { @apply font-sans; }
+  body { @apply antialiased bg-background text-foreground; }
+  :where(button:enabled, a[href], [role="button"]:not([aria-disabled="true"]), summary) {
+    cursor: pointer;
+    touch-action: manipulation;
   }
-  body {
-    @apply antialiased bg-background text-foreground;
-  }
-  html {
-    @apply font-sans;
-  }
-  
-  /* Override shadcn cards for softer shadows */
-  .card {
-    @apply shadow-sm border-border/50;
-  }
+  :where(input, textarea, button, a, select) { scroll-margin-block: 8rem 5rem; }
+  :where(button:disabled, [aria-disabled="true"]) { cursor: not-allowed; }
+}
 
-  /* All currency amounts use monospace with tabular nums */
-  .font-price {
-    font-family: var(--font-geist-mono), ui-monospace, monospace;
-    font-variant-numeric: tabular-nums;
+:where(a, button, summary, input, textarea, select, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 3px var(--card);
+}
+
+.font-price, .numeric {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
-/* ── POS utility classes ───────────────────────────────── */
-@layer utilities {
-  .bg-success   { background-color: var(--success); }
-  .text-success { color: var(--success); }
-  .border-success { border-color: var(--success); }
-  .bg-warning   { background-color: var(--warning); }
-  .text-warning { color: var(--warning); }
-  .border-warning { border-color: var(--warning); }
+@media (pointer: coarse) {
+  [data-slot="input"], [data-slot="textarea"] { font-size: 1rem; }
+}
 
-  /* WCAG 2.5.5 minimum touch target */
-  .touch-target {
-    min-height: 44px;
-    min-width: 44px;
-  }
-
-  /* Payment button minimum height */
-  .btn-payment {
-    min-height: 56px;
-    @apply text-base font-medium;
-  }
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+  button, [aria-current="page"], [aria-pressed="true"] { border: 1px solid ButtonText; }
 }

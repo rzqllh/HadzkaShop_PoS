@@ -13,7 +13,7 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   title: "Hadzka Shop POS",
-  description: "Modern POS System",
+  description: "Kasir, stok, dan penjualan Hadzka Shop",
 };
 
 export default function RootLayout({
@@ -23,7 +23,7 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="en"
+      lang="id"
       className={`${inter.variable} h-full antialiased font-sans`}
       suppressHydrationWarning
     >

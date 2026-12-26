@@ -1,40 +1,35 @@
-import { Card, CardContent } from "@/components/ui/card";
-import { ReactNode } from "react";
+import type { ReactNode } from "react";
+import { formatIDR } from "@/lib/utils";
 
-interface StatCardProps {
+type StatCardProps = {
   title: string;
-  value: string | number;
+  amount: number | null;
+  currency?: boolean;
   icon: ReactNode;
-  description?: string;
-  trend?: {
-    value: number;
-    label: string;
-  };
-}
+  children?: ReactNode;
+};
 
-export function StatCard({ title, value, icon, description, trend }: StatCardProps) {
+export function StatCard({ title, amount, currency, icon, children }: StatCardProps) {
+  const value = amount === null || !Number.isFinite(amount)
+    ? null
+    : currency ? formatIDR(amount) : amount.toLocaleString("id-ID");
   return (
-    <Card className="bg-card">
-      <CardContent className="p-6">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-medium text-muted-foreground">{title}</h3>
-          <div className="p-2 bg-primary/10 rounded-lg text-primary">
-            {icon}
-          </div>
-        </div>
-        <div className="space-y-1">
-          <p className="text-2xl font-bold text-foreground">{value}</p>
-          {description && (
-            <p className="text-sm text-muted-foreground">{description}</p>
-          )}
-          {trend && (
-            <div className={`text-sm font-medium flex items-center gap-1 mt-2 ${trend.value >= 0 ? "text-success" : "text-destructive"}`}>
-              <span>{trend.value >= 0 ? "+" : ""}{trend.value}%</span>
-              <span className="text-muted-foreground ml-1">{trend.label}</span>
-            </div>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+    <div className="metric">
+      <dt>
+        {title}
+        <span aria-hidden="true" className="metric-icon">{icon}</span>
+      </dt>
+      <dd>
+        {value === null ? (
+          <span className="text-sm text-muted-foreground">Belum tersedia</span>
+        ) : (
+          <span className="metric-value" data-length={value.length > 14 ? "long" : undefined}>
+            {currency && <span className="metric-unit">{amount! < 0 ? "−Rp" : "Rp"}</span>}
+            {currency ? value.replace(/^-?Rp\s*/, "") : value}
+          </span>
+        )}
+        {children}
+      </dd>
+    </div>
   );
 }
