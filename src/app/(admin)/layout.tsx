@@ -2,7 +2,6 @@ import { redirect } from "next/navigation";
 import { AdminNav } from "./admin-nav";
 import { auth } from "@/auth";
 import { PageTransition } from "@/components/page-transition";
-import { AICopilot } from "@/features/ai-copilot";
 
 export default async function AdminLayout({
   children,
@@ -14,14 +13,12 @@ export default async function AdminLayout({
   if (session.user.role !== "OWNER") redirect("/pos");
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background">
-      <AdminNav />
-      <main className="flex-1 overflow-y-auto bg-muted/20">
-        <PageTransition>
-          {children}
-        </PageTransition>
+    <div className="shop-canvas admin-shell">
+      <a href="#main" className="skip-link">Langsung ke konten</a>
+      <AdminNav ownerName={session.user.name ?? null} />
+      <main id="main" className="shop-main" tabIndex={-1}>
+        <PageTransition>{children}</PageTransition>
       </main>
-      <AICopilot />
     </div>
   );
 }

@@ -4,11 +4,13 @@ import { useState, useMemo, useCallback, useTransition, useEffect, useRef } from
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { checkoutOutcome, posPreview } from "../checkout-state";
-import { MagnifyingGlass, ShoppingCart, Trash, Money, QrCode, Bell } from "@phosphor-icons/react";
+import { MagnifyingGlass, ShoppingCart, Trash, Money, QrCode, WarningCircle, CheckCircle, ArrowRight, SquaresFour, List, X } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ProductCard } from "./product-card";
+import { isLowStock, matchesProduct } from "../catalog";
 import { CartLineItem } from "./cart-line-item";
 import type { CheckoutInput, CheckoutActionResult } from "@/types/checkout";
 
@@ -85,8 +87,11 @@ export function POSTerminal({
   const [cart, setCart] = useState<CartItem[]>([]);
 
   const lowStockCount = useMemo(() => {
-    return products.filter(p => p.stock <= (p.lowStockThreshold ?? shop.lowStockThreshold ?? 0)).length;
+    return products.filter(p => isLowStock(p, shop.lowStockThreshold ?? 0)).length;
   }, [products, shop.lowStockThreshold]);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [catalogView, setCatalogView] = useState<"grid" | "list">("grid");
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [discountAmount, setDiscountAmount] = useState(0);
   const [taxOverride, setTaxOverride] = useState<number | null>(null);
   const [shippingCost, setShippingCost] = useState(0);
@@ -96,6 +101,8 @@ export function POSTerminal({
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("none");
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const cartRef = useRef<HTMLElement>(null);
+  const cartTriggerRef = useRef<HTMLButtonElement>(null);
   const attemptRef = useRef<CheckoutInput | null>(null);
   const submitLockRef = useRef(false);
   const openedSnapTokenRef = useRef<string | null>(null);
@@ -119,21 +126,23 @@ export function POSTerminal({
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "F2") {
         e.preventDefault();
-        if (cart.length > 0 && !checkoutOpen && !checkoutLocked) {
+        if (cart.length > 0 && !checkoutOpen && !checkoutLocked && !clearOpen) {
           setCheckoutOpen(true);
+          if (window.matchMedia("(max-width: 1023px)").matches) setMobileCartOpen(true);
+          requestAnimationFrame(() => cartRef.current?.focus({ preventScroll: true }));
         }
       } else if (e.key === "Escape") {
-        if (checkoutOpen && !checkoutLocked) {
+        if (checkoutOpen && !checkoutLocked && !clearOpen) {
           setCheckoutOpen(false);
         }
-      } else if (e.key === "F3" || (e.ctrlKey && e.key === "k")) {
+      } else if (!clearOpen && (e.key === "F3" || ((e.ctrlKey || e.metaKey) && e.key === "k"))) {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
     }
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [cart.length, checkoutOpen, checkoutLocked]);
+  }, [cart.length, checkoutOpen, checkoutLocked, clearOpen]);
 
 
   // Derived values
@@ -146,23 +155,45 @@ export function POSTerminal({
     discount: discountAmount, taxRate, shipping: shippingCost, cash: cashTenderedNum,
   });
   const { subtotal, taxAmount, total, changeDue } = preview;
+  const cartQuantity = cart.reduce((count, line) => count + line.qty, 0);
+  const filtered = Boolean(searchQ.trim() || activeCategoryId !== "all" || showLowStock);
+  function clearFilters() {
+    setSearchQ("");
+    setActiveCategoryId("all");
+    setShowLowStock(false);
+  }
+  function revealCart() {
+    setMobileCartOpen(true);
+    requestAnimationFrame(() => cartRef.current?.focus({ preventScroll: true }));
+  }
+
+  useEffect(() => {
+    if (!mobileCartOpen || !window.matchMedia("(max-width: 1023px)").matches) return;
+    const original = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    function keyboard(e: KeyboardEvent) {
+      if (clearOpen) return;
+      if (e.key === "Escape" && !checkoutLocked && !checkoutOpen) {
+        setMobileCartOpen(false);
+        requestAnimationFrame(() => cartTriggerRef.current?.focus());
+      }
+      if (e.key === "Tab") {
+        const focusable = Array.from(cartRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled),input:not(:disabled),select:not(:disabled),a[href],[tabindex='0']") ?? []).filter(el => el.getClientRects().length > 0);
+        const first = focusable[0], last = focusable.at(-1);
+        if (!first || !last) return;
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === cartRef.current)) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+      }
+    }
+    document.addEventListener("keydown", keyboard);
+    return () => { document.body.style.overflow = original; document.removeEventListener("keydown", keyboard); };
+  }, [mobileCartOpen, clearOpen, checkoutLocked, checkoutOpen]);
 
   // Filtered products
   const filteredProducts = useMemo(() => {
-    let list = products;
-    if (activeCategoryId !== "all") {
-      list = list.filter((p) => p.category?.id === activeCategoryId);
-    }
-    if (showLowStock) list = list.filter(p => p.stock <= (p.lowStockThreshold ?? shop.lowStockThreshold ?? 0));
-    if (searchQ.trim()) {
-      const q = searchQ.toLowerCase();
-      list = list.filter(
-        (p) =>
-          p.name.toLowerCase().includes(q) ||
-          p.sku.toLowerCase().includes(q)
-      );
-    }
-    return list;
+    return products.filter(product => matchesProduct(product, {
+      category: activeCategoryId, lowOnly: showLowStock, threshold: shop.lowStockThreshold ?? 0, query: searchQ,
+    }));
   }, [products, activeCategoryId, searchQ, showLowStock, shop.lowStockThreshold]);
 
   // Cart actions
@@ -200,6 +231,7 @@ export function POSTerminal({
 
   const clearCart = useCallback(() => {
     setCart([]);
+    setClearOpen(false);
     setDiscountAmount(0);
     setTaxOverride(null);
     setShippingCost(0);
@@ -300,7 +332,7 @@ export function POSTerminal({
           openedSnapTokenRef.current = null;
           setTxResult({
             success: false,
-            message: "Pembayaran QRIS tidak selesai. Reservasi stok sudah dilepas.",
+            message: "Pembayaran QRIS tidak selesai. Stok telah dikembalikan; periksa keranjang sebelum melanjutkan.",
           });
         }
       } catch {
@@ -345,7 +377,7 @@ export function POSTerminal({
           setTxResult({ success: true, message: result.message });
         } else if (outcome === "uncertain") {
           setRetryOnly(true);
-          setTxResult({ success: false, message: "Status pembayaran belum diketahui. Coba lagi dengan transaksi yang sama." });
+          setTxResult({ success: false, message: "Status pembayaran belum diketahui. Jangan terima pembayaran lagi. Gunakan tombol coba lagi untuk memeriksa transaksi yang sama." });
         } else {
           attemptRef.current = null;
           setPaymentMethod("CASH");
@@ -356,25 +388,28 @@ export function POSTerminal({
         }
       } catch {
         setRetryOnly(true);
-        setTxResult({ success: false, message: "Status pembayaran belum diketahui. Coba lagi dengan transaksi yang sama." });
+        setTxResult({ success: false, message: "Status pembayaran belum diketahui. Jangan terima pembayaran lagi. Gunakan tombol coba lagi untuk memeriksa transaksi yang sama." });
       } finally {
         submitLockRef.current = false;
       }
     });
   }
   return (
-    <div className="flex flex-col min-h-dvh lg:h-dvh bg-background lg:overflow-hidden">
+    <div className="flex flex-col pos-workspace min-h-dvh" data-cart-open={mobileCartOpen}>
 
       {/* Header */}
-      <header className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 lg:px-6 lg:h-16 border-b border-border bg-card flex-shrink-0">
-        <div className="flex items-center gap-4 min-w-0 lg:w-1/4">
-          <span className="font-bold text-lg">{shop.name}</span>
+      <header className="pos-header">
+        <div className="pos-brand">
+          <div className="min-w-0">
+            <h1 className="page-title">Kasir</h1>
+            <p className="text-xs text-muted-foreground truncate">{shop.name}</p>
+          </div>
           <span className="text-sm text-muted-foreground hidden lg:inline truncate">
-            {cashierName} · {cashierRole}
+            {cashierName} · {cashierRole === "OWNER" ? "Pemilik" : "Kasir"}
           </span>
         </div>
         
-        <div className="order-3 lg:order-none w-full lg:flex-1 flex justify-center lg:max-w-xl lg:px-4">
+        <div className="pos-search">
           <div className="relative w-full">
             <MagnifyingGlass className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" size={20} weight="duotone" />
             <Input
@@ -382,39 +417,35 @@ export function POSTerminal({
               type="search"
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Cari produk atau SKU (F3)…"
-              className="w-full pl-10 h-10 text-sm rounded-full bg-muted/50 border-transparent focus-visible:ring-primary transition-shadow focus-visible:bg-background"
-              aria-label="Cari produk"
+              placeholder="Cari produk atau SKU"
+              className="w-full pl-10 h-12 text-sm rounded-2xl bg-card border-border focus-visible:ring-primary transition-shadow"
+              aria-label="Cari nama atau kode produk"
             />
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-3 lg:w-1/4">
-          <Button variant="ghost" size="icon" className="relative text-muted-foreground hover:text-foreground" onClick={() => setShowLowStock(v => !v)} aria-pressed={showLowStock} aria-label={`Tampilkan stok menipis (${lowStockCount})`}>
-            <Bell size={24} weight="duotone" />
-            {lowStockCount > 0 && (
-              <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-destructive rounded-full border-2 border-card" />
-            )}
+        <div className="pos-header-actions">
+          <Button variant={showLowStock ? "default" : "outline"} size="sm" className="pos-stock-filter" onClick={() => setShowLowStock(v => !v)} aria-pressed={showLowStock} aria-label={`Filter stok menipis (${lowStockCount} produk)`}>
+            <WarningCircle size={20} weight="duotone" aria-hidden="true" />
+            <span>Stok <span className="max-sm:hidden">menipis</span> {lowStockCount}</span>
           </Button>
-          {cashierRole === "OWNER" && <Link href="/dashboard">
-            <Button variant="outline" size="sm" className="font-semibold shadow-sm hidden sm:flex">
-              Dashboard
-            </Button>
-          </Link>}
+          {cashierRole === "OWNER" && <Link href="/dashboard" className="register-link">Ringkasan toko</Link>}
         </div>
       </header>
 
       {/* Two-panel body */}
-      <div className="flex flex-col lg:flex-row flex-1 lg:min-h-0 lg:overflow-hidden">
+      <div className="pos-layout">
         {/* ── LEFT: Product Panel ────────────────────── */}
-        <div className="flex flex-col flex-1 lg:min-h-0 lg:overflow-hidden border-r border-border relative z-0">
+        <div className="pos-catalog">
           {/* Category filter */}
-          <div className="flex-shrink-0 px-6 py-4 border-b border-border bg-card">
+          <div className="pos-category">
+
             {categories.length > 0 && (
-              <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none">
+              <div className="flex gap-2 overflow-x-auto pb-1 scrollbar-none" role="group" aria-label="Kategori produk">
                 <Button
                   variant={activeCategoryId === "all" ? "default" : "secondary"}
-                  className="rounded-md font-semibold transition-all hover:-translate-y-[1px]"
+                  aria-pressed={activeCategoryId === "all"}
+                  className="rounded-full font-semibold"
                   onClick={() => setActiveCategoryId("all")}
                 >
                   Semua
@@ -423,7 +454,8 @@ export function POSTerminal({
                   <Button
                     key={cat.id}
                     variant={activeCategoryId === cat.id ? "default" : "secondary"}
-                    className="rounded-md font-semibold transition-all hover:-translate-y-[1px]"
+                    aria-pressed={activeCategoryId === cat.id}
+                    className="rounded-full font-semibold"
                     onClick={() => setActiveCategoryId(cat.id)}
                   >
                     {cat.name}
@@ -434,14 +466,24 @@ export function POSTerminal({
           </div>
 
           {/* Product grid */}
-          <div className="flex-1 lg:overflow-y-auto p-3 sm:p-6 bg-muted/20">
+          <div className="pos-caption">
+            <div><h2>Katalog</h2><span role="status">{filteredProducts.length} produk</span></div>
+            <div className="pos-view-toggle" role="group" aria-label="Tampilan katalog">
+              <button type="button" aria-label="Tampilan grid" aria-pressed={catalogView === "grid"} onClick={() => setCatalogView("grid")}><SquaresFour size={21} /></button>
+              <button type="button" aria-label="Tampilan daftar" aria-pressed={catalogView === "list"} onClick={() => setCatalogView("list")}><List size={21} /></button>
+            </div>
+          </div>
+          <div className="pos-products">
             {filteredProducts.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
-                <MagnifyingGlass size={64} weight="duotone" className="mb-4 opacity-20" />
-                <p className="text-lg">Produk tidak ditemukan.</p>
+              <div className="pos-empty">
+                <MagnifyingGlass size={40} weight="duotone" aria-hidden="true" />
+                <h3>{products.length ? "Tidak ada produk yang cocok" : "Katalog kosong"}</h3>
+                <p>{products.length ? "Coba kata lain atau tampilkan semua produk." : "Tambahkan produk sebelum memulai penjualan."}</p>
+                {filtered && <Button variant="outline" onClick={clearFilters}>Hapus filter</Button>}
+                {!products.length && cashierRole === "OWNER" && <Link href="/products" className="register-link">Kelola produk</Link>}
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3 sm:gap-6">
+              <div className="pos-product-grid" data-view={catalogView}>
                 {filteredProducts.map((p) => {
                   const inCart = cart.find((i) => i.product.id === p.id);
                   return (
@@ -449,6 +491,7 @@ export function POSTerminal({
                       key={p.id}
                       product={p}
                       inCartQty={inCart?.qty}
+                      lowStockThreshold={shop.lowStockThreshold ?? 0}
                       onAddToCart={addToCart}
                       disabled={checkoutLocked}
                     />
@@ -460,41 +503,46 @@ export function POSTerminal({
         </div>
 
         {/* ── RIGHT: Cart Panel ──────────────────────── */}
-        <div className="w-full lg:w-[420px] flex-shrink-0 flex flex-col lg:min-h-0 bg-card border-t lg:border-l border-border relative z-10">
+        {mobileCartOpen && <button type="button" className="pos-cart-backdrop" aria-label="Tutup keranjang" disabled={checkoutLocked} onClick={() => { setMobileCartOpen(false); requestAnimationFrame(() => cartTriggerRef.current?.focus()); }} />}
+        <section id="keranjang" ref={cartRef} tabIndex={-1} aria-labelledby="cart-title" className="pos-cart" data-open={mobileCartOpen} role={mobileCartOpen ? "dialog" : undefined} aria-modal={mobileCartOpen || undefined}>
           {/* Success overlay */}
           {txResult?.success && (
-            <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-success/10 border-2 border-success rounded-lg m-2">
-              <div className="text-4xl mb-2">✓</div>
+            <div role="status" className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-card border-2 border-success rounded-lg m-2">
+              <CheckCircle size={48} weight="fill" className="text-success mb-2" aria-hidden="true" />
               <p className="font-semibold text-success text-lg">Pembayaran berhasil</p>
               <p className="text-sm text-muted-foreground mt-1">Menyiapkan transaksi berikutnya…</p>
             </div>
           )}
 
           {/* Cart header */}
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border flex-shrink-0">
+          <div className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-border flex-shrink-0">
             <div className="flex items-center gap-2">
               <ShoppingCart size={24} weight="duotone" className="text-primary" />
-              <span className="font-bold text-xl">Keranjang</span>
+              <div><h2 id="cart-title" className="font-bold text-xl">{checkoutOpen ? "Pembayaran" : "Keranjang"}</h2><p className="text-xs text-muted-foreground">{cartQuantity} barang</p></div>
             </div>
-            {cart.length > 0 && (
+            <div className="flex items-center gap-2">
+            {cart.length > 0 && !checkoutOpen && (
               <Button
                 variant="destructive"
                 size="sm"
-                onClick={clearCart}
+                onClick={() => setClearOpen(true)}
                 disabled={checkoutLocked}
-                className="flex items-center gap-2 font-semibold shadow-sm"
+                aria-label="Kosongkan keranjang" className="flex items-center gap-2 font-semibold shadow-sm"
               >
                 <Trash size={18} weight="duotone" />
                 Kosongkan
               </Button>
             )}
+            <button type="button" className="pos-cart-close" aria-label="Tutup keranjang" disabled={checkoutLocked} onClick={() => { setMobileCartOpen(false); requestAnimationFrame(() => cartTriggerRef.current?.focus()); }}><X size={21} /></button>
+            </div>
           </div>
 
-          <div className="flex-1 overflow-y-auto">
+          <div className="pos-cart-lines" hidden={checkoutOpen}>
             {cart.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-muted-foreground">
-                <ShoppingCart size={48} weight="duotone" className="mb-4 opacity-50" />
-                <p className="text-base">Belum ada produk di keranjang.</p>
+              <div className="pos-empty">
+                <ShoppingCart size={40} weight="duotone" aria-hidden="true" />
+                <h3>Keranjang kosong</h3>
+                <p>Pilih produk untuk menambah barang ke transaksi.</p>
               </div>
             ) : (
               <div className="divide-y divide-border">
@@ -511,11 +559,11 @@ export function POSTerminal({
           </div>
 
             {/* Totals + Inputs */}
-          <div className="flex-shrink-0 border-t border-border p-6 bg-secondary space-y-4">
+          <div className="pos-cart-totals space-y-4">
             {/* Totals summary */}
             <div className="space-y-3 text-base">
               <div className="flex justify-between text-muted-foreground">
-                <span className="font-medium">Subtotal</span>
+                <span className="font-medium">Subtotal barang</span>
                 <span className="font-price font-semibold">{formatIDR(subtotal)}</span>
               </div>
               
@@ -553,7 +601,7 @@ export function POSTerminal({
               </div>
               {taxRate > 0 && (
                 <div className="flex justify-between text-muted-foreground pt-1">
-                  <span className="text-sm">Nilai Pajak</span>
+                  <span className="text-sm">Jumlah pajak</span>
                   <span className="font-price font-medium">{formatIDR(taxAmount)}</span>
                 </div>
               )}
@@ -573,8 +621,8 @@ export function POSTerminal({
                 />
               </div>
 
-              <div className="flex justify-between font-bold text-2xl pt-4 border-t border-border mt-4">
-                <span>Total Bayar</span>
+              <div className="pos-total font-bold pt-4 border-t border-border mt-4">
+                <span>Total bayar</span>
                 <span className="font-price text-primary">{formatIDR(total)}</span>
               </div>
             </div>
@@ -582,16 +630,16 @@ export function POSTerminal({
             {/* Customer Selection */}
             {checkoutOpen && (
               <div className="pt-4 pb-2 border-b border-border">
-                <label className="text-sm font-semibold mb-2 block">Pilih Pelanggan (Opsional)</label>
+                <label id="customer-label" className="text-sm font-semibold mb-2 block">Pelanggan (opsional)</label>
                 <Select disabled={checkoutLocked} value={selectedCustomerId} onValueChange={(val) => setSelectedCustomerId(val || "none")}>
-                  <SelectTrigger className="w-full h-10">
-                    <SelectValue placeholder="Pilih pelanggan..." />
+                  <SelectTrigger className="w-full h-11" aria-labelledby="customer-label">
+                    <SelectValue>{selectedCustomerId === "none" ? "Tanpa pelanggan" : customers.find(customer => customer.id === selectedCustomerId)?.name ?? "Pilih pelanggan"}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">-- Tanpa Pelanggan --</SelectItem>
+                    <SelectItem value="none">Tanpa pelanggan</SelectItem>
                     {customers.map((c) => (
                       <SelectItem key={c.id} value={c.id}>
-                        {c.name} {c.phone ? `(${c.phone})` : ""} - {c.loyaltyPoints} Pts
+                        {c.name} {c.phone ? `(${c.phone})` : ""} - {c.loyaltyPoints} poin
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -603,7 +651,7 @@ export function POSTerminal({
             {checkoutOpen && paymentMethod === "CASH" && (
               <div className="space-y-2 pt-4">
                 <div className="flex items-center justify-between gap-4">
-                  <label htmlFor="cash" className="font-bold text-lg flex-shrink-0">Uang Diterima</label>
+                  <label htmlFor="cash" className="font-semibold text-sm flex-shrink-0">Uang diterima</label>
                   <Input
                     id="cash"
                     disabled={checkoutLocked}
@@ -612,15 +660,19 @@ export function POSTerminal({
                     value={cashTendered}
                     onChange={(e) => setCashTendered(e.target.value)}
                     placeholder={formatIDR(total)}
-                    className="flex-1 max-w-[200px] text-xl font-price font-bold text-right"
+                    className="flex-1 min-w-0 max-w-[200px] text-lg font-price font-bold text-right"
                     autoFocus
                   />
                 </div>
-                {cashTenderedNum >= total && (
-                  <div className="flex justify-between text-lg font-bold text-success pt-2">
+                {cashTenderedNum >= total ? (
+                  <div className="flex justify-between gap-2 text-base font-bold text-success pt-2" role="status">
                     <span>Kembalian</span>
                     <span className="font-price">{formatIDR(changeDue)}</span>
                   </div>
+                ) : (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Kurang {formatIDR(total - cashTenderedNum)} untuk pembayaran tunai.
+                  </p>
                 )}
               </div>
             )}
@@ -636,7 +688,7 @@ export function POSTerminal({
                   role="status"
                   className="rounded-md border border-primary/20 bg-primary/10 px-4 py-3 text-sm font-medium text-primary mt-4"
                 >
-                  Menunggu pembayaran QRIS terverifikasi. Status diperbarui otomatis.
+                  Menunggu konfirmasi QRIS. Jangan minta pelanggan membayar lagi.
                   <Button type="button" variant="ghost" size="sm" className="mt-2 w-full" disabled={isCheckingPayment} onClick={() => { void syncPaymentStatus(pendingPayment.transactionId); }}>{isCheckingPayment?"Memeriksa…":"Periksa status"}</Button>
                 </div>
               )}
@@ -650,30 +702,33 @@ export function POSTerminal({
                   disabled={checkoutLocked || cart.length === 0}
                   className="w-full h-12 text-base font-bold shadow-sm transition-all hover:-translate-y-[1px] active:translate-y-[1px]"
                 >
-                  Lanjut Pembayaran (F2)
+                  Lanjut ke pembayaran
                 </Button>
               ) : (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2">
                   <Button
                     size="lg"
                     onClick={() => handleSubmit("CASH")}
                     disabled={isPending || paymentPending || Boolean(txResult?.success) || cart.length === 0 || (retryOnly ? paymentMethod !== "CASH" : cashTenderedNum < total)}
-                    className="h-12 text-base font-bold bg-success text-success-foreground hover:bg-success/90 shadow-sm transition-all hover:-translate-y-[1px] active:translate-y-[1px]"
+                    className="h-auto min-h-12 whitespace-normal text-sm font-bold bg-success text-success-foreground hover:bg-success/90 shadow-sm transition-all hover:-translate-y-[1px] active:translate-y-[1px]"
                   >
-                    <Money size={24} weight="duotone" className="mr-2" />
-                    {isPending && paymentMethod === "CASH" ? "..." : "Tunai"}
+                    <Money size={20} aria-hidden="true" className="max-sm:hidden" />
+                    {isPending && paymentMethod === "CASH" ? "Memproses…" : retryOnly && paymentMethod === "CASH" ? "Coba lagi" : "Bayar tunai"}
                   </Button>
                   <Button
                     size="lg"
                     onClick={() => handleSubmit("QRIS")}
                     disabled={!qrisEnabled || isPending || paymentPending || Boolean(txResult?.success) || cart.length === 0 || (retryOnly && paymentMethod !== "QRIS")}
                     title={!qrisEnabled ? qrisDisabledReason : undefined}
-                    className="h-12 text-base font-bold shadow-sm transition-all hover:-translate-y-[1px] active:translate-y-[1px]"
+                    className="h-auto min-h-12 whitespace-normal text-sm font-bold shadow-sm transition-all hover:-translate-y-[1px] active:translate-y-[1px]"
                   >
-                    <QrCode size={24} weight="duotone" className="mr-2" />
-                    {isPending && paymentMethod === "QRIS" ? "..." : "QRIS"}
+                    <QrCode size={20} aria-hidden="true" className="max-sm:hidden" />
+                    {isPending && paymentMethod === "QRIS" ? "Memproses…" : retryOnly && paymentMethod === "QRIS" ? "Coba lagi QRIS" : "Bayar QRIS"}
                   </Button>
                 </div>
+              )}
+              {checkoutOpen && !checkoutLocked && (
+                <Button variant="ghost" className="w-full mt-2" onClick={() => setCheckoutOpen(false)}>Kembali ke keranjang</Button>
               )}
               {!qrisEnabled && checkoutOpen && (
                 <p className="mt-2 text-center text-xs text-muted-foreground">
@@ -682,8 +737,24 @@ export function POSTerminal({
               )}
             </div>
           </div>
-        </div>
+        </section>
       </div>
+      <div className="pos-mobile-cart">
+        <div aria-live="polite"><span>{cartQuantity} barang</span><strong>{formatIDR(total)}</strong></div>
+        <Button ref={cartTriggerRef} onClick={revealCart} disabled={cartQuantity === 0 && !checkoutLocked}>Keranjang <ArrowRight size={18} aria-hidden="true" /></Button>
+      </div>
+      <Dialog open={clearOpen} onOpenChange={setClearOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Kosongkan keranjang?</DialogTitle>
+            <DialogDescription>Semua barang dan pengaturan transaksi ini akan dihapus. Belum ada pembayaran yang diproses.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setClearOpen(false)}>Kembali</Button>
+            <Button variant="destructive" disabled={checkoutLocked} onClick={clearCart}>Kosongkan keranjang</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

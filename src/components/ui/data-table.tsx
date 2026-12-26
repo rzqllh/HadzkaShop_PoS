@@ -122,7 +122,7 @@ export function DataTable<T>({
       </div>
 
       {pagination && totalPages > 1 && (
-        <div className="flex items-center justify-between px-6 py-4 border-t border-border/50 bg-muted/10 backdrop-blur-sm">
+        <div className="flex flex-wrap gap-3 items-center justify-between px-3 sm:px-6 py-4 border-t border-border/50 bg-muted/10 backdrop-blur-sm">
           <span className="text-sm text-muted-foreground font-medium">
             Menampilkan {startIndex + 1} hingga {Math.min(pagination.page * pagination.pageSize, pagination.total)} dari {pagination.total}
           </span>
@@ -134,7 +134,7 @@ export function DataTable<T>({
               onClick={() => pagination.onPageChange(pagination.page - 1)}
               className="h-8 shadow-sm transition-transform active:scale-95"
             >
-              Previous
+              Sebelumnya
             </Button>
             <Button
               variant="outline"
@@ -143,7 +143,7 @@ export function DataTable<T>({
               onClick={() => pagination.onPageChange(pagination.page + 1)}
               className="h-8 shadow-sm transition-transform active:scale-95"
             >
-              Next
+              Berikutnya
             </Button>
           </div>
         </div>
