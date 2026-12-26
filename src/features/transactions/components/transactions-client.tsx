@@ -21,8 +21,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { DataTable, Column } from "@/components/ui/data-table";
+import { Input } from "@/components/ui/input";
+import { Receipt, Clock, XCircle, CaretRight, MagnifyingGlass } from "@phosphor-icons/react";
 import { toast } from "@/lib/toast";
+import { changeFilter, datePreset, filterDate } from "../filters";
 
 type Transaction = {
   id: string;
@@ -71,6 +73,7 @@ function formatDate(d: Date) {
 export function TransactionsClient({ transactions, totalCount, currentPage, pageSize, voidTransactionAction, exportTransactionsCsvAction }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const [query, setQuery] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [isVoiding, setIsVoiding] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
@@ -78,47 +81,22 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
   const [voidDialogOpen, setVoidDialogOpen] = useState(false);
   const [voidTargetId, setVoidTargetId] = useState<string | null>(null);
 
-  const columns: Column<Transaction>[] = [
-    { header: "No", className: "w-[50px] text-center", cell: (_, idx) => <span className="font-medium text-center block">{idx + 1 + (currentPage - 1) * pageSize}</span> },
-    { header: "Txn ID", className: "whitespace-nowrap font-medium text-center", accessorKey: "transactionNumber" },
-    { header: "Date", className: "whitespace-nowrap text-muted-foreground", cell: (tx) => formatDate(tx.createdAt) },
-    { header: "Cashier", className: "whitespace-nowrap text-muted-foreground", cell: (tx) => tx.cashier.name },
-    { header: "Items", className: "whitespace-nowrap text-center font-medium", cell: (tx) => tx.items.reduce((acc, item) => acc + item.quantity, 0) },
-    { header: "Method", className: "whitespace-nowrap text-center", cell: (tx) => <div className="flex justify-center"><Badge variant="secondary" className="font-medium">{tx.paymentMethod}</Badge></div> },
-    { 
-      header: "Status", 
-      className: "whitespace-nowrap text-center",
-      cell: (tx) => (
-        <div className="flex justify-center">
-          <Badge
-            variant={tx.status === "COMPLETED" ? "default" : tx.status === "CANCELLED" ? "destructive" : "outline"}
-            className={tx.status === "COMPLETED" ? "bg-success/10 text-success hover:bg-success/20 border-transparent shadow-none" : tx.status === "CANCELLED" ? "bg-destructive/10 text-destructive hover:bg-destructive/20 border-transparent shadow-none" : "bg-warning/10 text-warning hover:bg-warning/20 border-transparent shadow-none"}
-          >
-            {tx.status}
-          </Badge>
-        </div>
-      )
-    },
-    { header: "Total", className: "whitespace-nowrap text-right font-price font-semibold", cell: (tx) => formatIDR(tx.total) },
-  ];
+  const statusLabels: Record<string, string> = { COMPLETED: "Selesai", PENDING: "Menunggu pembayaran", CREATING_PAYMENT: "Menyiapkan pembayaran", FAILED: "Gagal", CANCELLED: "Dibatalkan", EXPIRED: "Kedaluwarsa" };
+  const paymentLabel = (method: string) => method === "CASH" ? "Tunai" : method;
+  const voidTarget = transactions.find(tx => tx.id === voidTargetId);
+  const hasFilters = Boolean(searchParams.get("startDate") || searchParams.get("endDate") || (searchParams.get("status") && searchParams.get("status") !== "ALL"));
+  const selectedStatus = searchParams.get("status") || "ALL";
+  const visibleTransactions = transactions.filter(tx => !query.trim() || `${tx.transactionNumber} ${tx.cashier.name} ${paymentLabel(tx.paymentMethod)}`.toLowerCase().includes(query.trim().toLowerCase()));
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
 
-  function updateFilter(key: string, value: string | null | undefined) {
-    const params = new URLSearchParams(searchParams);
-    if (value && value !== "ALL") params.set(key, value);
-    else params.delete(key);
-    params.set("page", "1"); // Reset to page 1 on filter change
-    router.push(`?${params.toString()}`);
+  function updateFilter(key: "page" | "startDate" | "endDate" | "status", value: string | null | undefined) {
+    router.push(`?${changeFilter(searchParams, key, value).toString()}`);
   }
 
-  function setPreset(days: number) {
-    const end = new Date();
-    const start = new Date();
-    start.setDate(start.getDate() - days);
-    
-    const params = new URLSearchParams(searchParams);
-    params.set("startDate", format(start, "yyyy-MM-dd"));
-    params.set("endDate", format(end, "yyyy-MM-dd"));
-    params.set("page", "1");
+  function setPreset(days: 1 | 7 | 30) {
+    const { startDate, endDate } = datePreset(days);
+    const params = changeFilter(searchParams, "startDate", startDate);
+    params.set("endDate", endDate);
     router.push(`?${params.toString()}`);
   }
 
@@ -161,48 +139,49 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
-    } catch (err: any /* eslint-disable-line @typescript-eslint/no-explicit-any */) {
-      toast.error(err.message || "Failed to export CSV");
+    } catch {
+      toast.error("Ekspor belum berhasil. Coba lagi.");
     } finally {
       setIsExporting(false);
     }
   }
 
   return (
-    <div className="flex flex-col flex-1 h-full min-h-0 space-y-4">
+    <div className="transactions-list flex flex-col flex-1 h-full min-h-0 space-y-4">
       {/* Filters */}
-      <div className="flex gap-4 items-end bg-card p-5 rounded-2xl border flex-shrink-0 shadow-sm">
-        <div className="flex flex-col gap-1.5 w-44">
-          <label className="text-xs font-medium text-muted-foreground">Dari Tanggal</label>
+      <div className="transaction-filters">
+        <div className="transaction-filter">
+          <label className="text-xs font-medium text-muted-foreground">Tanggal mulai</label>
           <DatePicker
-            date={searchParams.get("startDate") ? new Date(searchParams.get("startDate")!) : undefined}
+            date={filterDate(searchParams.get("startDate"))}
             setDate={(d) => updateFilter("startDate", d ? format(d, "yyyy-MM-dd") : "")}
             className="w-full"
-            placeholder="Pilih tanggal mulai"
+            placeholder="Pilih tanggal mulai" ariaLabel="Tanggal mulai"
           />
         </div>
-        <div className="flex flex-col gap-1.5 w-44">
-          <label className="text-xs font-medium text-muted-foreground">Sampai Tanggal</label>
+        <div className="transaction-filter">
+          <label className="text-xs font-medium text-muted-foreground">Tanggal akhir</label>
           <DatePicker
-            date={searchParams.get("endDate") ? new Date(searchParams.get("endDate")!) : undefined}
+            date={filterDate(searchParams.get("endDate"))}
             setDate={(d) => updateFilter("endDate", d ? format(d, "yyyy-MM-dd") : "")}
             className="w-full"
-            placeholder="Pilih tanggal akhir"
+            placeholder="Pilih tanggal akhir" ariaLabel="Tanggal akhir"
           />
         </div>
-        <div className="flex flex-col gap-1.5 w-48">
+        <div className="transaction-filter">
           <label className="text-xs font-medium text-muted-foreground">Status</label>
           <Select
-            value={searchParams.get("status") || "ALL"}
+            value={selectedStatus}
             onValueChange={(val) => updateFilter("status", val)}
           >
-            <SelectTrigger>
-              <SelectValue placeholder="All" />
+            <SelectTrigger aria-label="Filter status transaksi">
+              <SelectValue>{selectedStatus === "ALL" ? "Semua status" : statusLabels[selectedStatus] ?? "Status tidak dikenal"}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="ALL">All</SelectItem>
-              <SelectItem value="COMPLETED">Completed</SelectItem>
-              <SelectItem value="CANCELLED">Voided / Cancelled</SelectItem>
+              <SelectItem value="ALL">Semua</SelectItem>
+              <SelectItem value="COMPLETED">Selesai</SelectItem>
+              <SelectItem value="PENDING">Menunggu pembayaran</SelectItem>
+              <SelectItem value="CANCELLED">Dibatalkan</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -212,12 +191,12 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
             onClick={() => router.push("/transactions")}
             className="text-muted-foreground hover:text-foreground mb-0.5"
           >
-            Clear Filters
+            Hapus filter
           </Button>
         )}
-        <div className="ml-auto mb-0.5 flex gap-2">
+        <div className="transaction-tools">
           <div className="flex bg-muted/50 rounded-md p-1 items-center border hidden lg:flex">
-            <Button variant="ghost" size="sm" className="h-8 text-xs px-3" onClick={() => setPreset(0)}>Hari Ini</Button>
+            <Button variant="ghost" size="sm" className="h-8 text-xs px-3" onClick={() => setPreset(1)}>Hari Ini</Button>
             <Button variant="ghost" size="sm" className="h-8 text-xs px-3" onClick={() => setPreset(7)}>7 Hari</Button>
             <Button variant="ghost" size="sm" className="h-8 text-xs px-3" onClick={() => setPreset(30)}>30 Hari</Button>
           </div>
@@ -226,30 +205,35 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
             onClick={handleExport}
             disabled={isExporting}
           >
-            {isExporting ? "Mengekspor..." : "Export CSV"}
+            {isExporting ? "Mengekspor..." : "Ekspor CSV"}
           </Button>
         </div>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={transactions}
-        isLoading={false}
-        emptyMessage="No transactions found."
-        pagination={{
-          page: currentPage,
-          pageSize: pageSize,
-          total: totalCount,
-          onPageChange: (page) => updateFilter("page", String(page))
-        }}
-        expandable={{
-          expandedId,
-          onExpand: (id) => setExpandedId(expandedId === id ? null : id),
-          renderExpanded: (tx) => (
-            <div className="p-6 flex gap-8">
+      <p className="text-sm text-muted-foreground" aria-live="polite">{totalCount} transaksi{hasFilters ? " sesuai filter" : ""}</p>
+      <div className="tx-search">
+        <MagnifyingGlass size={20} aria-hidden="true" />
+        <Input type="search" aria-label="Cari transaksi di halaman ini" placeholder="Cari transaksi di halaman ini" value={query} onChange={e => setQuery(e.target.value)} />
+      </div>
+      <div className="tx-history">
+        {!visibleTransactions.length ? <div className="pos-empty"><Receipt size={36} aria-hidden="true"/><h3>{hasFilters || query ? "Tidak ada transaksi yang cocok" : "Belum ada transaksi"}</h3>{query && <Button variant="outline" onClick={() => setQuery("")}>Hapus pencarian</Button>}</div> : visibleTransactions.map(tx => {
+          const isExpanded = expandedId === tx.id;
+          const negative = ["CANCELLED","FAILED","EXPIRED"].includes(tx.status);
+          const pending = ["PENDING","CREATING_PAYMENT"].includes(tx.status);
+          const Icon = negative ? XCircle : pending ? Clock : Receipt;
+          return <article key={tx.id} className="tx-entry">
+            <button type="button" className="tx-row-button" aria-label={`Detail transaksi ${tx.transactionNumber}`} aria-expanded={isExpanded} onClick={() => setExpandedId(isExpanded ? null : tx.id)}>
+              <span className="tx-row-icon" data-status={negative ? "negative" : pending ? "pending" : "normal"}><Icon size={21} aria-hidden="true" /></span>
+              <span className="tx-row-mid"><strong>{tx.transactionNumber}</strong><span>{formatDate(tx.createdAt)} · {paymentLabel(tx.paymentMethod)} · {tx.items.reduce((acc,item) => acc + item.quantity,0)} barang</span></span>
+              <span className="tx-row-end"><strong>{formatIDR(tx.total)}</strong><Badge variant="outline" className="tx-status-pill" data-status={negative ? "negative" : pending ? "pending" : "normal"}>{tx.status === "PENDING" ? "Menunggu" : tx.status === "CREATING_PAYMENT" ? "Disiapkan" : statusLabels[tx.status] ?? "Tidak dikenal"}</Badge></span>
+              <CaretRight className="tx-chevron" size={19} aria-hidden="true" />
+            </button>
+            {isExpanded && <div className="tx-detail-panel">
+            <div className="p-3 sm:p-6 flex flex-col lg:flex-row gap-4 lg:gap-8">
               {/* Items List */}
               <div className="flex-1 space-y-3">
-                <h4 className="text-xs font-semibold uppercase text-muted-foreground mb-3 tracking-wider">Order Items</h4>
+                <p className="text-xs text-muted-foreground">Kasir: {tx.cashier.name} · {paymentLabel(tx.paymentMethod)}</p>
+                <h4 className="text-xs font-semibold uppercase text-muted-foreground mb-3 tracking-wider">Rincian barang</h4>
                 <div className="space-y-2">
                   {tx.items.map((item) => (
                     <div key={item.id} className="flex justify-between text-sm">
@@ -262,32 +246,32 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
                 </div>
                 {tx.note && (
                   <div className="mt-5 pt-5 border-t border-border/50">
-                    <h4 className="text-xs font-semibold uppercase text-muted-foreground mb-2 tracking-wider">Notes</h4>
+                    <h4 className="text-xs font-semibold uppercase text-muted-foreground mb-2 tracking-wider">Catatan</h4>
                     <p className="text-sm italic text-muted-foreground">{tx.note}</p>
                   </div>
                 )}
               </div>
               {/* Financial Summary */}
-              <div className="w-72 bg-background p-5 rounded-2xl border shadow-sm space-y-2 text-sm self-start">
+              <div className="w-full lg:w-72 bg-background p-5 rounded-2xl border shadow-sm space-y-2 text-sm self-start">
                 <div className="flex justify-between text-muted-foreground">
                   <span>Subtotal</span>
                   <span className="font-price">{formatIDR(tx.subtotal)}</span>
                 </div>
                 {tx.discountAmount > 0 && (
                   <div className="flex justify-between text-success">
-                    <span>Discount</span>
+                    <span>Diskon</span>
                     <span className="font-price">−{formatIDR(tx.discountAmount)}</span>
                   </div>
                 )}
                 {tx.taxAmount > 0 && (
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Tax</span>
+                    <span>Pajak</span>
                     <span className="font-price">{formatIDR(tx.taxAmount)}</span>
                   </div>
                 )}
                 {tx.shippingCost > 0 && (
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Shipping</span>
+                    <span>Ongkir</span>
                     <span className="font-price">{formatIDR(tx.shippingCost)}</span>
                   </div>
                 )}
@@ -298,12 +282,12 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
                 
                 <div className="mt-4 pt-4 border-t border-border space-y-2 text-xs">
                   <div className="flex justify-between text-muted-foreground">
-                    <span>Paid ({tx.paymentMethod})</span>
+                    <span>Dibayar ({paymentLabel(tx.paymentMethod)})</span>
                     <span className="font-price">{formatIDR(tx.amountPaid)}</span>
                   </div>
                   {tx.changeDue > 0 && (
                     <div className="flex justify-between text-muted-foreground font-medium">
-                      <span>Change</span>
+                      <span>Kembalian</span>
                       <span className="font-price">{formatIDR(tx.changeDue)}</span>
                     </div>
                   )}
@@ -312,9 +296,9 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
                   <Button 
                     variant="secondary" 
                     className="w-full font-medium"
-                    onClick={() => window.open(`/receipt/${tx.id}`, '_blank')}
+                    onClick={() => window.open(`/receipt/${tx.id}`, '_blank', 'noopener,noreferrer')}
                   >
-                    Cetak Struk
+                    Lihat struk
                   </Button>
                 </div>
               </div>
@@ -329,36 +313,37 @@ export function TransactionsClient({ transactions, totalCount, currentPage, page
                     className="w-full text-xs"
                   >
                     {isVoiding === tx.id
-                      ? "Processing…"
+                      ? "Membatalkan…"
                       : tx.paymentMethod === "QRIS"
-                        ? "Cancel QRIS"
-                        : "Void Transaction"}
+                        ? "Batalkan QRIS"
+                        : "Batalkan transaksi"}
                   </Button>
                 </div>
               )}
-            </div>
-          )
-        }}
-      />
+            </div></div>}
+          </article>;
+        })}
+      </div>
+      {totalPages > 1 && <div className="tx-pagination"><span>Halaman {currentPage} dari {totalPages}</span><div className="flex gap-2"><Button variant="outline" disabled={currentPage <= 1} onClick={() => updateFilter("page", String(currentPage - 1))}>Sebelumnya</Button><Button variant="outline" disabled={currentPage >= totalPages} onClick={() => updateFilter("page", String(currentPage + 1))}>Berikutnya</Button></div></div>}
+
 
       <Dialog open={voidDialogOpen} onOpenChange={setVoidDialogOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Void Transaction</DialogTitle>
+            <DialogTitle>Batalkan transaksi</DialogTitle>
             <DialogDescription>
-              Batalkan transaksi ini dengan alur yang sesuai metode pembayarannya.
+              {voidTarget?.transactionNumber ?? "Transaksi yang dipilih"} akan dibatalkan.
             </DialogDescription>
           </DialogHeader>
           <p className="rounded-md border bg-muted/30 p-4 text-sm text-muted-foreground">
-            Void tunai selalu mengembalikan stok, ledger, dan loyalitas pelanggan.
-            Transaksi QRIS harus melalui alur cancel atau refund provider.
+            {voidTarget?.paymentMethod === "QRIS" ? "Pembatalan mengikuti status QRIS. Jangan menerima pembayaran ulang sebelum status dipastikan." : "Stok barang dan poin pelanggan dikembalikan. Transaksi tetap tercatat sebagai dibatalkan."}
           </p>
           <DialogFooter>
             <Button variant="outline" onClick={() => setVoidDialogOpen(false)}>
-              Cancel
+              Kembali
             </Button>
             <Button variant="destructive" onClick={confirmVoid}>
-              Confirm Void
+              Batalkan transaksi
             </Button>
           </DialogFooter>
         </DialogContent>

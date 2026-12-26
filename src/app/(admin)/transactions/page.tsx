@@ -19,9 +19,9 @@ export default async function TransactionsPage({
     <div className="p-6 h-full flex flex-col">
       <div className="flex items-center justify-between mb-6 flex-shrink-0">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Transactions</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Riwayat transaksi</h1>
           <p className="text-sm text-muted-foreground mt-1">
-            View and manage transaction history.
+            Lihat rincian penjualan, saring riwayat, atau ekspor laporan.
           </p>
         </div>
       </div>

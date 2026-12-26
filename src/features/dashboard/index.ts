@@ -1,1 +1,1 @@
-export { StatCard } from "./components/stat-card";
+export { DashboardView } from "./components/dashboard-view";
