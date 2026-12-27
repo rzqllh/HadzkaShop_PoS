@@ -13,6 +13,8 @@ export async function POST(req: Request) {
     return new Response('Unauthorized', { status: 401 });
   }
 
+  if (session.user.role === "DEVELOPER") return new Response("Forbidden", { status: 403 });
+
   const shopId = session.user.shopId;
   const userId = session.user.id;
 

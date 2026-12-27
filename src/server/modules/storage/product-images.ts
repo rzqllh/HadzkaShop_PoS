@@ -74,14 +74,18 @@ export function validateProductImage(input: {
 
 export function isProductImageUrlForShop(
   imageUrl: string,
-  input: { supabaseUrl: string; shopId: string },
+  input: { supabaseUrl: string; shopId: string } | { neonStorageEndpoint: string; shopId: string },
 ) {
   try {
     const url = new URL(imageUrl);
-    const supabaseUrl = new URL(input.supabaseUrl);
-    if (url.origin !== supabaseUrl.origin || url.search || url.hash) return false;
-
-    const prefix = `/storage/v1/object/public/${PRODUCT_IMAGES_BUCKET}/${input.shopId}/`;
+    const neon = "neonStorageEndpoint" in input;
+    const base = new URL(neon ? input.neonStorageEndpoint : input.supabaseUrl);
+    if (base.protocol !== "https:" || base.username || base.password || base.search || base.hash ||
+        url.origin !== base.origin || url.username || url.password || url.search || url.hash) return false;
+    if (!/^[a-zA-Z0-9_-]+$/.test(input.shopId)) return false;
+    const prefix = neon
+      ? `${base.pathname.replace(/\/$/, "")}/${PRODUCT_IMAGES_BUCKET}/${input.shopId}/`
+      : `/storage/v1/object/public/${PRODUCT_IMAGES_BUCKET}/${input.shopId}/`;
     if (!url.pathname.startsWith(prefix)) return false;
     const filename = url.pathname.slice(prefix.length);
     return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(?:jpg|png|webp)$/i.test(

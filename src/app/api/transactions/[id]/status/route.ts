@@ -12,7 +12,7 @@ type RouteContext = { params: Promise<{ id: string }> };
 async function scopedTransaction(id: string) {
   if (!z.string().min(1).safeParse(id).success) return null;
   const session = await auth();
-  if (!session?.user) return null;
+  if (!session?.user || session.user.role === "DEVELOPER") return null;
   return getTransactionStatus(prisma, session.user.shopId, id);
 }
 

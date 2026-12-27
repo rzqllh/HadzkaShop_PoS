@@ -43,7 +43,7 @@ const formSchema = z.object({
   password: z.string().optional().refine(val => !val || val.length >= 8, {
     message: "Password minimal 8 karakter jika diisi",
   }),
-  role: z.enum(["OWNER", "CASHIER"]),
+  role: z.literal("CASHIER"),
 });
 
 export function UsersClient({ currentUserId }: { currentUserId: string }) {
@@ -128,11 +128,12 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
 
   type UserRow = NonNullable<typeof users>[number];
   const handleEdit = (user: UserRow) => {
+    if (user.role !== "CASHIER") return;
     setEditingId(user.id);
     form.reset({
       name: user.name,
       email: user.email,
-      role: user.role,
+      role: "CASHIER",
       password: "", // Don't populate password
     });
     setIsOpen(true);
@@ -175,7 +176,7 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
     { 
       header: "Aksi", 
       className: "w-[180px] text-center", 
-      cell: (user) => (
+      cell: (user) => user.role === "OWNER" ? <span className="text-sm text-muted-foreground">Dikelola developer</span> : (
         <div className="flex justify-center space-x-2">
           <Button 
             variant="outline" 
@@ -260,7 +261,6 @@ export function UsersClient({ currentUserId }: { currentUserId: string }) {
                           </FormControl>
                           <SelectContent>
                             <SelectItem value="CASHIER">Kasir</SelectItem>
-                            <SelectItem value="OWNER">Owner</SelectItem>
                           </SelectContent>
                         </Select>
                         <FormMessage />

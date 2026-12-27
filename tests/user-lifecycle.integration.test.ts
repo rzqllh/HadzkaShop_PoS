@@ -23,15 +23,24 @@ if (!databaseUrl) {
 
   class FakeAuthAdmin implements AuthAdminGateway {
     users = new Map<string, { email: string; password: string; banned: boolean }>();
+    roles = new Map<string, "OWNER" | "CASHIER">();
+    failRole = false;
 
-    async createUser(input: { email: string; password: string }) {
+    async createUser(input: { email: string; password: string; role?: "OWNER" | "CASHIER" }) {
       const id = randomUUID();
-      this.users.set(id, { ...input, banned: false });
+      this.users.set(id, { email: input.email, password: input.password, banned: false });
+      this.roles.set(id, input.role ?? "CASHIER");
       return { user: { id } };
     }
 
     async deleteUser(id: string) {
       this.users.delete(id);
+      this.roles.delete(id);
+    }
+
+    async setRole(id: string, role: "OWNER" | "CASHIER") {
+      if (this.failRole) { this.failRole = false; throw new Error("provider unavailable"); }
+      this.roles.set(id, role);
     }
 
     async updateUserById(
@@ -134,4 +143,27 @@ if (!databaseUrl) {
       await db.shop.delete({ where: { id: shop.id } });
     }
   });
+  test("owner cannot promote a cashier or transfer owner privilege", async () => {
+    const { shop, owner } = await createOwnerFixture();
+    const admin = new FakeAuthAdmin();
+    try {
+      const staff = await createStaffWithDatabase(db, admin, {
+        actorId: owner.id,
+        shopId: shop.id,
+        input: { name: "Cashier", email: `${randomUUID()}@example.test`, password: "fixture-password", role: "CASHIER" },
+      });
+      const staffRow = await db.user.findUniqueOrThrow({ where: { id: staff.id } });
+      const input = { actorId: owner.id, shopId: shop.id, userId: staff.id, name: staff.name, role: "OWNER" as const };
+      await assert.rejects(() => updateUserProfileWithDatabase(db, input));
+      assert.equal((await db.user.findUniqueOrThrow({ where: { id: staff.id } })).role, "CASHIER");
+      assert.equal(admin.roles.get(staffRow.authUserId!), "CASHIER");
+      await assert.rejects(() => createStaffWithDatabase(db, admin, { actorId: owner.id, shopId: shop.id, input: { name: "Owner", email: "owner-fixture@example.test", password: "fixture-password", role: "OWNER" } }));
+      await updateUserProfileWithDatabase(db, { ...input, role: "CASHIER", name: "Renamed cashier" });
+      assert.equal((await db.user.findUniqueOrThrow({ where: { id: staff.id } })).name, "Renamed cashier");
+      assert.equal(admin.roles.get(staffRow.authUserId!), "CASHIER");
+    } finally {
+      await db.shop.delete({ where: { id: shop.id } });
+    }
+  });
+
 }

@@ -1,12 +1,12 @@
 import type { z } from "zod";
 import type { ProductsRepository } from "./products.repository";
 import type { productCreateSchema, productUpdateSchema, productFormSchema } from "./products.schema";
-import { optionalSupabaseUrl } from "@/server/config/env";
+import { optionalNeonStorageEndpoint } from "@/server/config/env";
 import { isProductImageUrlForShop } from "@/server/modules/storage/product-images";
 export function validateProductImageUrl(value: string | null | undefined, shopId: string) {
   if (!value) return null;
-  const supabaseUrl = optionalSupabaseUrl();
-  if (!supabaseUrl || !isProductImageUrlForShop(value, { supabaseUrl, shopId })) {
+  const neonStorageEndpoint = optionalNeonStorageEndpoint();
+  if (!neonStorageEndpoint || !isProductImageUrlForShop(value, { neonStorageEndpoint, shopId })) {
     throw new Error("URL gambar produk tidak valid untuk toko ini");
   }
   return value;

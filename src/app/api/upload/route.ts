@@ -2,10 +2,9 @@ import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 
 import { auth } from "@/auth";
-import { createSupabaseAdminClient } from "@/lib/supabase-admin";
+import { uploadProductImage } from "@/lib/neon-storage";
 import {
   MAX_PRODUCT_IMAGE_BYTES,
-  PRODUCT_IMAGES_BUCKET,
   canUploadProductImage,
   validateProductImage,
 } from "@/server/modules/storage/product-images";
@@ -15,7 +14,7 @@ export async function POST(request: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!canUploadProductImage(session.user.role)) {
+  if (session.user.role !== "OWNER" || !canUploadProductImage(session.user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -39,27 +38,15 @@ export async function POST(request: Request) {
       size: file.size,
     });
     const objectPath = `${session.user.shopId}/${randomUUID()}.${image.extension}`;
-    const supabase = createSupabaseAdminClient();
-    const { error } = await supabase.storage
-      .from(PRODUCT_IMAGES_BUCKET)
-      .upload(objectPath, bytes, {
-        contentType: image.contentType,
-        cacheControl: "31536000",
-        upsert: false,
-      });
-    if (error) throw error;
-
-    const { data: publicUrl } = supabase.storage
-      .from(PRODUCT_IMAGES_BUCKET)
-      .getPublicUrl(objectPath);
-    return NextResponse.json({ url: publicUrl.publicUrl }, { status: 201 });
+    const publicUrl = await uploadProductImage(objectPath, bytes, image.contentType);
+    return NextResponse.json({ url: publicUrl }, { status: 201 });
   } catch (error) {
     console.error("product_image_upload_failed", {
       shopId: session.user.shopId,
       error: error instanceof Error ? error.message : "unknown",
     });
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Upload gagal" },
+      { error: "Upload gagal. Coba lagi." },
       { status: 400 },
     );
   }

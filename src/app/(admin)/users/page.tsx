@@ -16,7 +16,7 @@ export default async function UsersPage() {
           <div>
             <h1 className="text-3xl font-bold tracking-tight text-foreground">Pengguna</h1>
             <p className="text-base text-muted-foreground mt-2">
-              Kelola akun kasir dan owner toko.
+              Kelola akun kasir toko. Akun pemilik dikelola developer.
             </p>
           </div>
         </div>

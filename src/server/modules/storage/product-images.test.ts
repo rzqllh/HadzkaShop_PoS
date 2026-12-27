@@ -78,3 +78,14 @@ test("product image URL must use the configured bucket and current shop path", (
     false,
   );
 });
+
+test("Neon product paths remain pinned to the configured endpoint and shop", () => {
+  const endpoint = "https://storage.example.test/project/branch";
+  const shopId = "25ca9e66-952a-460a-85c6-30492f87471b";
+  const filename = "85bc175d-8720-4233-ad46-1565c672dc02.png";
+  const context = { neonStorageEndpoint: endpoint, shopId };
+  assert.equal(isProductImageUrlForShop(`${endpoint}/product-images/${shopId}/${filename}`, context), true);
+  assert.equal(isProductImageUrlForShop(`${endpoint}/product-images/another-shop/${filename}`, context), false);
+  assert.equal(isProductImageUrlForShop(`https://storage.example.test/other-branch/product-images/${shopId}/${filename}`, context), false);
+  assert.equal(isProductImageUrlForShop(`${endpoint}/product-images/${shopId}/${filename}?token=123`, context), false);
+});

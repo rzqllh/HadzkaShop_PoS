@@ -8,6 +8,7 @@ export default async function Home() {
     redirect("/login");
   }
 
+  if (session.user.role === "DEVELOPER") redirect("/developer");
   if (session.user.role === "OWNER") {
     redirect("/dashboard");
   } else {

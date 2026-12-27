@@ -24,15 +24,15 @@ function LoginForm() {
     setIsLoading(true);
     setErrorMsg(null);
     const fd = new FormData(e.currentTarget);
-    const supabase = createClient();
+    const client = createClient();
     
-    const { error } = await supabase.auth.signInWithPassword({
+    const { error } = await client.signIn.email({
       email: fd.get("email") as string,
       password: fd.get("password") as string,
     });
 
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg(error.message ?? "Autentikasi gagal. Coba lagi.");
       setIsLoading(false);
     } else {
       router.push(callbackUrl);

@@ -10,6 +10,7 @@ import Script from "next/script";
 export default async function POSPage() {
   const session = await auth();
   if (!session) redirect("/login");
+  if (session.user.role === "DEVELOPER") redirect("/developer");
 
   const shopId = session.user.shopId;
 

@@ -11,6 +11,8 @@ export async function GET() {
     return new Response('Unauthorized', { status: 401 });
   }
 
+  if (session.user.role === "DEVELOPER") return new Response("Forbidden", { status: 403 });
+
   const shopId = session.user.shopId;
 
   const object = await getCopilotSuggestions(prisma, shopId, session.user.role);
