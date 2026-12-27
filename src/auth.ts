@@ -1,23 +1,20 @@
-import { createClient } from "@/lib/server";
+import { getNeonAuth } from "@/lib/neon-auth";
 import { prisma } from "@/server/db";
 import { resolveAppIdentity } from "@/server/modules/auth/identity";
 
 export async function auth() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data, error } = await getNeonAuth().getSession({
+    query: { disableCookieCache: true },
+  });
+  if (error || !data?.user?.id) return null;
 
-  if (!user) return null;
-
-  const appUser = await resolveAppIdentity(prisma, user.id);
+  const appUser = await resolveAppIdentity(prisma, data.user.id);
   if (!appUser) return null;
-
-  return {
-    user: {
-      id: appUser.id,
-      email: appUser.email,
-      name: appUser.name,
-      role: appUser.role,
-      shopId: appUser.shopId,
-    }
-  };
+  return { user: {
+    id: appUser.id,
+    email: appUser.email,
+    name: appUser.name,
+    role: appUser.role,
+    shopId: appUser.shopId,
+  } };
 }

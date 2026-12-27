@@ -4,6 +4,7 @@
     "deploymentEnabled": {
       "chore/normalize-architecture-20261225": false,
       "chore/security-baseline-20261225": false,
+      "fix/neon-backend-fresh-20261227": false,
       "ui/hadzka-hybrid-ab": false
     }
   }

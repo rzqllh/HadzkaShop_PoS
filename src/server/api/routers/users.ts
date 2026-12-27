@@ -3,7 +3,7 @@ import { userCreateSchema, userUpdateProfileSchema, userUpdateEmailSchema, userU
 import { TRPCError } from "@trpc/server";
 
 import { createTRPCRouter, ownerProcedure } from "@/server/api/trpc";
-import { createAuthAdminGateway } from "@/lib/supabase-admin";
+import { createAuthAdminGateway } from "@/lib/neon-auth-admin";
 import {
   createStaffWithDatabase,
   deactivateUserWithDatabase,
@@ -59,7 +59,7 @@ export const usersRouter = createTRPCRouter({
           userId: input.id,
           name: input.name,
           role: input.role,
-        });
+        }, createAuthAdminGateway());
       } catch (error) {
         userMutationError(error);
       }

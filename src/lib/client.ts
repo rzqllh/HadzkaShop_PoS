@@ -1,9 +1,6 @@
-import { readPublicEnv } from "@/config/env"
-import { createBrowserClient } from '@supabase/ssr'
+"use client";
+import { createAuthClient } from "@neon/auth/next";
 
 export function createClient() {
-  return createBrowserClient(
-    readPublicEnv().NEXT_PUBLIC_SUPABASE_URL,
-    readPublicEnv().NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
-  )
+  return createAuthClient();
 }

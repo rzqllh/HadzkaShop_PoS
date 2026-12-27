@@ -42,8 +42,8 @@ export function AdminNav({ ownerName }: { ownerName: string | null }) {
   const hasLowStock = !isError && lowStockCount !== undefined && lowStockCount > 0;
 
   async function logout() {
-    const supabase = createClient();
-    await supabase.auth.signOut();
+    const client = createClient();
+    await client.signOut();
     window.location.href = "/login";
   }
 

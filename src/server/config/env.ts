@@ -33,24 +33,29 @@ export function readMidtransEnv() {
 export function readMidtransServerKey() {
   return z.string().min(1).parse(process.env.MIDTRANS_SERVER_KEY);
 }
-export function readSupabaseAdminEnv() {
-  return z.object({
-    NEXT_PUBLIC_SUPABASE_URL: z.string().url(),
-    SUPABASE_SERVICE_ROLE_KEY: z.string().min(1),
-  }).parse(process.env);
-}
-export function optionalSupabaseUrl() {
-  const result = z.string().url().safeParse(process.env.NEXT_PUBLIC_SUPABASE_URL);
-  return result.success ? result.data : undefined;
-}
-
 export function readGoogleApiKey() {
   return z.string().min(1).parse(process.env.GOOGLE_GENERATIVE_AI_API_KEY);
 }
-export function readBootstrapOwnerEnv() {
+const httpsEndpoint = z.string().url().refine((value) => {
+  const url = new URL(value);
+  return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+}, "Endpoint must use HTTPS without embedded credentials");
+
+export function readNeonAuthEnv() {
   return z.object({
-    BOOTSTRAP_OWNER_EMAIL: z.string().trim().email(),
-    BOOTSTRAP_OWNER_PASSWORD: z.string().min(8),
-    BOOTSTRAP_OWNER_NAME: z.string().trim().min(1),
+    NEON_AUTH_BASE_URL: httpsEndpoint,
+    NEON_AUTH_COOKIE_SECRET: z.string().min(32),
   }).parse(process.env);
+}
+export function readNeonStorageEnv() {
+  return z.object({
+    AWS_ENDPOINT_URL_S3: httpsEndpoint,
+    AWS_REGION: z.string().min(1),
+    AWS_ACCESS_KEY_ID: z.string().min(1),
+    AWS_SECRET_ACCESS_KEY: z.string().min(1),
+  }).parse(process.env);
+}
+export function optionalNeonStorageEndpoint() {
+  const result = httpsEndpoint.safeParse(process.env.AWS_ENDPOINT_URL_S3);
+  return result.success ? result.data : undefined;
 }

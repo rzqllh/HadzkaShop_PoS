@@ -28,8 +28,14 @@ export default function ResetPasswordPage() {
     }
 
     setIsLoading(true);
-    const supabase = createClient();
-    const { error: updateError } = await supabase.auth.updateUser({ password });
+    const token = new URLSearchParams(window.location.search).get("token");
+    if (!token) {
+      setIsLoading(false);
+      setError("Link pemulihan tidak valid atau sudah kedaluwarsa.");
+      return;
+    }
+    const client = createClient();
+    const { error: updateError } = await client.resetPassword({ newPassword: password, token });
     setIsLoading(false);
 
     if (updateError) {

@@ -18,13 +18,13 @@ function ForgotPasswordForm() {
     const fd = new FormData(e.currentTarget);
     const email = fd.get("email") as string;
     
-    const supabase = createClient();
-    const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
+    const client = createClient();
+    const { error } = await client.requestPasswordReset({ email,
+      redirectTo: `${window.location.origin}/reset-password`,
     });
 
     if (error) {
-      setErrorMsg(error.message);
+      setErrorMsg(error.message ?? "Autentikasi gagal. Coba lagi.");
       setIsLoading(false);
     } else {
       setIsSent(true);

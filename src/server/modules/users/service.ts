@@ -4,8 +4,11 @@ export interface AuthAdminGateway {
   createUser(input: {
     email: string;
     password: string;
+    name: string;
+    role: Role;
   }): Promise<{ user: { id: string } }>;
   deleteUser(id: string): Promise<void>;
+  setRole?(id: string, role: Role): Promise<void>;
   updateUserById(
     id: string,
     attributes: {
@@ -57,6 +60,8 @@ export async function createStaffWithDatabase(
   const authUser = await admin.createUser({
     email,
     password: request.input.password,
+    name: request.input.name.trim(),
+    role: request.input.role,
   });
 
   try {
@@ -101,38 +106,56 @@ export async function updateUserProfileWithDatabase(
     name: string;
     role: Role;
   },
+  admin?: AuthAdminGateway,
 ) {
-  return db.$transaction(async (tx) => {
-    await lockShop(tx, input.shopId);
-    const [actor, target] = await Promise.all([
-      tx.user.findFirst({
-        where: {
-          id: input.actorId,
-          shopId: input.shopId,
-          role: "OWNER",
-          isActive: true,
-        },
-      }),
-      tx.user.findFirst({
-        where: { id: input.userId, shopId: input.shopId, isActive: true },
-      }),
-    ]);
-    if (!actor) throw new Error("Hanya owner aktif yang dapat mengelola pengguna");
-    if (!target) throw new Error("Pengguna tidak ditemukan");
+  const change: { previous?: { id: string; role: Role } } = {};
+  try {
+    return await db.$transaction(async (tx) => {
+      await lockShop(tx, input.shopId);
+      const [actor, target] = await Promise.all([
+        tx.user.findFirst({
+          where: {
+            id: input.actorId,
+            shopId: input.shopId,
+            role: "OWNER",
+            isActive: true,
+          },
+        }),
+        tx.user.findFirst({
+          where: { id: input.userId, shopId: input.shopId, isActive: true },
+        }),
+      ]);
+      if (!actor) throw new Error("Hanya owner aktif yang dapat mengelola pengguna");
+      if (!target) throw new Error("Pengguna tidak ditemukan");
 
-    if (target.role === "OWNER" && input.role !== "OWNER") {
-      const ownerCount = await tx.user.count({
-        where: { shopId: input.shopId, role: "OWNER", isActive: true },
+      if (target.role === "OWNER" && input.role !== "OWNER") {
+        const ownerCount = await tx.user.count({
+          where: { shopId: input.shopId, role: "OWNER", isActive: true },
+        });
+        if (ownerCount <= 1) throw new Error("Owner terakhir tidak dapat didemote");
+      }
+
+      if (admin && target.role !== input.role) {
+        if (!target.authUserId || !admin.setRole) throw new Error("Perubahan peran autentikasi tidak tersedia");
+        change.previous = { id: target.authUserId, role: target.role };
+        await admin.setRole(target.authUserId, input.role);
+      }
+      return tx.user.update({
+        where: { id: target.id },
+        data: { name: input.name.trim(), role: input.role },
+        select: { id: true, name: true, email: true, role: true },
       });
-      if (ownerCount <= 1) throw new Error("Owner terakhir tidak dapat didemote");
-    }
-
-    return tx.user.update({
-      where: { id: target.id },
-      data: { name: input.name.trim(), role: input.role },
-      select: { id: true, name: true, email: true, role: true },
     });
-  });
+  } catch (error) {
+    if (change.previous && admin?.setRole) {
+      try {
+        await admin.setRole(change.previous.id, change.previous.role);
+      } catch (compensationError) {
+        throw new AggregateError([error, compensationError], "Perubahan peran perlu direkonsiliasi");
+      }
+    }
+    throw error;
+  }
 }
 
 export async function updateUserEmailWithDatabase(
@@ -149,7 +172,7 @@ export async function updateUserEmailWithDatabase(
   const target = await db.user.findFirst({
     where: { id: input.userId, shopId: input.shopId, isActive: true },
   });
-  if (!target?.authUserId) throw new Error("Pengguna belum terhubung ke Supabase Auth");
+  if (!target?.authUserId) throw new Error("Pengguna belum terhubung ke layanan autentikasi");
 
   const email = normalizeEmail(input.email);
   if (email === target.email) return target;
@@ -190,7 +213,7 @@ export async function updateUserPassword(
     where: { id: input.userId, shopId: input.shopId, isActive: true },
     select: { authUserId: true },
   });
-  if (!target?.authUserId) throw new Error("Pengguna belum terhubung ke Supabase Auth");
+  if (!target?.authUserId) throw new Error("Pengguna belum terhubung ke layanan autentikasi");
   await admin.updateUserById(target.authUserId, { password: input.password });
 }
 

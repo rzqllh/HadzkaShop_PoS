@@ -21,9 +21,9 @@ if (!databaseUrl) {
     await pool.end();
   });
 
-  test("identity is resolved by Supabase user id and rejects inactive users", async () => {
+  test("identity is resolved by provider subject and rejects inactive users", async () => {
     const shop = await db.shop.create({ data: { name: `Auth ${randomUUID()}` } });
-    const activeAuthId = randomUUID();
+    const activeAuthId = `neon-test-${randomUUID()}`;
     const inactiveAuthId = randomUUID();
     await db.user.createMany({
       data: [
