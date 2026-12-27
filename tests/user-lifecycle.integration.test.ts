@@ -143,7 +143,7 @@ if (!databaseUrl) {
       await db.shop.delete({ where: { id: shop.id } });
     }
   });
-  test("owner role changes synchronize the provider and fail closed on provider error", async () => {
+  test("owner cannot promote a cashier or transfer owner privilege", async () => {
     const { shop, owner } = await createOwnerFixture();
     const admin = new FakeAuthAdmin();
     try {
@@ -154,13 +154,13 @@ if (!databaseUrl) {
       });
       const staffRow = await db.user.findUniqueOrThrow({ where: { id: staff.id } });
       const input = { actorId: owner.id, shopId: shop.id, userId: staff.id, name: staff.name, role: "OWNER" as const };
-      admin.failRole = true;
-      await assert.rejects(() => updateUserProfileWithDatabase(db, input, admin));
+      await assert.rejects(() => updateUserProfileWithDatabase(db, input));
       assert.equal((await db.user.findUniqueOrThrow({ where: { id: staff.id } })).role, "CASHIER");
       assert.equal(admin.roles.get(staffRow.authUserId!), "CASHIER");
-      await updateUserProfileWithDatabase(db, input, admin);
-      assert.equal((await db.user.findUniqueOrThrow({ where: { id: staff.id } })).role, "OWNER");
-      assert.equal(admin.roles.get(staffRow.authUserId!), "OWNER");
+      await assert.rejects(() => createStaffWithDatabase(db, admin, { actorId: owner.id, shopId: shop.id, input: { name: "Owner", email: "owner-fixture@example.test", password: "fixture-password", role: "OWNER" } }));
+      await updateUserProfileWithDatabase(db, { ...input, role: "CASHIER", name: "Renamed cashier" });
+      assert.equal((await db.user.findUniqueOrThrow({ where: { id: staff.id } })).name, "Renamed cashier");
+      assert.equal(admin.roles.get(staffRow.authUserId!), "CASHIER");
     } finally {
       await db.shop.delete({ where: { id: shop.id } });
     }

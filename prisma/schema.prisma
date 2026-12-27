@@ -236,3 +236,33 @@ model TransactionCounter {
 
   @@id([shopId, businessDate])
 }
+
+model OwnerInvitationDraft {
+  id              String   @id @default(uuid())
+  email           String
+  name            String
+  shopName        String
+  createdBy       String
+  createdAt       DateTime @default(now())
+  cancelledAt     DateTime?
+  cancelledBy     String?
+  state           String   @default("DRAFT")
+  authUserId      String?  @unique
+  requestedAt     DateTime?
+  requestedBy     String?
+  firstOwnerLoginAt DateTime?
+
+  @@index([email])
+  @@index([createdAt])
+}
+
+model OwnerAccessAudit {
+  id          String   @id @default(uuid())
+  ownerUserId String
+  shopId      String
+  actorId     String
+  action      String
+  createdAt   DateTime @default(now())
+
+  @@index([ownerUserId, createdAt])
+}

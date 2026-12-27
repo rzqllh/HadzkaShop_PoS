@@ -5,7 +5,7 @@ import type { AuthAdminGateway } from "@/server/modules/users/service";
 // The pinned SDK exposes these documented nested server methods through a
 // dynamic proxy; its TypeScript admin property is currently unknown.
 type NeonAdminApi = {
-  createUser(input: { email: string; password: string; name: string; role: "admin" | "user" }): Promise<unknown>;
+  createUser(input: { email: string; password?: string; name: string; role: "admin" | "user" }): Promise<unknown>;
   removeUser(input: { userId: string }): Promise<unknown>;
   updateUser(input: { userId: string; data: { email: string } }): Promise<unknown>;
   setUserPassword(input: { userId: string; newPassword: string }): Promise<unknown>;
@@ -49,6 +49,29 @@ export function createAuthAdminGateway(): AuthAdminGateway {
     },
     async setRole(id, role) {
       requireSuccess(await admin.setRole({ userId: id, role: role === "OWNER" ? "admin" : "user" }));
+    },
+  };
+}
+
+export function assertOwnerCleanupResult(result: unknown): true {
+  z.object({ success: z.literal(true) }).parse(requireSuccess(result));
+  return true;
+}
+
+export function createOwnerInviteGateway() {
+  const auth = getNeonAuth();
+  const admin = auth.admin as NeonAdminApi;
+  return {
+    async createPasswordlessOwner(input: { email: string; name: string }) {
+      const result = await admin.createUser({ email: input.email, name: input.name, role: "admin" });
+      const data = z.object({ user: z.object({ id: z.string().min(1) }) }).parse(requireSuccess(result));
+      return data.user.id;
+    },
+    async removeUnlinkedUser(id: string) {
+      return assertOwnerCleanupResult(await admin.removeUser({ userId: id }));
+    },
+    async requestPasswordSetup(email: string, redirectTo: string) {
+      z.object({ status: z.literal(true) }).parse(requireSuccess(await auth.requestPasswordReset({ email, redirectTo })));
     },
   };
 }

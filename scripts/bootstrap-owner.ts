@@ -9,6 +9,9 @@ async function main() {
     BOOTSTRAP_OWNER_EMAIL: z.string().trim().email(),
     BOOTSTRAP_OWNER_NAME: z.string().trim().min(1),
   }).parse(process.env);
+  if (env.BOOTSTRAP_OWNER_AUTH_ID === process.env.DEVELOPER_AUTH_SUBJECT?.trim()) {
+    throw new Error("Akun developer tidak dapat digunakan sebagai akun owner toko.");
+  }
   const email = normalizeEmail(env.BOOTSTRAP_OWNER_EMAIL);
   const authUsers = await prisma.$queryRaw<Array<{ id: string; email: string; role: string }>>(Prisma.sql`
     SELECT "id", "email", "role" FROM neon_auth."user" WHERE "id"::text = ${env.BOOTSTRAP_OWNER_AUTH_ID}

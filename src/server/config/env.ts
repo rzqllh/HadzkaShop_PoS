@@ -59,3 +59,15 @@ export function optionalNeonStorageEndpoint() {
   const result = httpsEndpoint.safeParse(process.env.AWS_ENDPOINT_URL_S3);
   return result.success ? result.data : undefined;
 }
+
+export function readDeveloperSubject() {
+  const value = process.env.DEVELOPER_AUTH_SUBJECT;
+  return value ? z.string().trim().min(1).parse(value) : undefined;
+}
+
+export function readOwnerInviteConfig() {
+  if (process.env.OWNER_INVITE_PROVIDER_VERIFIED !== "true" || process.env.OWNER_INVITE_PROVIDER_ROLE_ACKNOWLEDGED !== "true") return null;
+  const appUrl = httpsEndpoint.safeParse(process.env.APP_URL);
+  if (!appUrl.success) return null;
+  return { redirectTo: new URL("/reset-password", appUrl.data).href };
+}

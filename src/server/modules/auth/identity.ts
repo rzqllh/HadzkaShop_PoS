@@ -18,3 +18,14 @@ export async function resolveAppIdentity(
     },
   });
 }
+
+// Only the trusted fresh server auth path calls this after immutable identity resolution.
+export async function recordOwnerLogin(
+  db: PrismaClient,
+  owner: { authUserId: string; email: string },
+) {
+  await db.ownerInvitationDraft.updateMany({
+    where: { authUserId: owner.authUserId, email: owner.email.trim().toLowerCase(), firstOwnerLoginAt: null, state: { in: ["PROVISIONED", "SENDING", "REQUESTED"] }, cancelledAt: null },
+    data: { firstOwnerLoginAt: new Date() },
+  });
+}

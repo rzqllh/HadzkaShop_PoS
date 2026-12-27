@@ -59,7 +59,7 @@ export const usersRouter = createTRPCRouter({
           userId: input.id,
           name: input.name,
           role: input.role,
-        }, createAuthAdminGateway());
+        });
       } catch (error) {
         userMutationError(error);
       }

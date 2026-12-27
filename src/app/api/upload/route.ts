@@ -14,7 +14,7 @@ export async function POST(request: Request) {
   if (!session?.user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-  if (!canUploadProductImage(session.user.role)) {
+  if (session.user.role !== "OWNER" || !canUploadProductImage(session.user.role)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

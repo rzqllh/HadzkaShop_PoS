@@ -11,6 +11,7 @@ export default async function ReceiptPage({
 }) {
   const session = await auth();
   if (!session?.user) redirect("/login");
+  if (session.user.role === "DEVELOPER") redirect("/developer");
   
   const { id } = await params;
   
