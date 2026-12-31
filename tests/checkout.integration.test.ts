@@ -7,11 +7,12 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 
 import { checkoutWithDatabase } from "../src/server/modules/checkout/service";
+import { submitCheckout } from "../src/server/modules/checkout/submit.service";
 import { adjustInventory } from "../src/server/modules/inventory/service";
 import { voidCashTransactionWithDatabase } from "../src/server/modules/transactions/void";
 
 import { productsRepository } from "../src/server/modules/products/products.repository";
-import { getPosCatalog } from "../src/server/modules/checkout/pos.repository";
+import { getPosCatalog, findCheckoutAttempt } from "../src/server/modules/checkout/pos.repository";
 import { listTransactions } from "../src/server/modules/transactions/transactions.repository";
 import { customersRepository } from "../src/server/modules/customers/customers.repository";
 import { customersService } from "../src/server/modules/customers/customers.service";
@@ -119,6 +120,24 @@ if (!databaseUrl) {
       assert.equal((await checkoutWithDatabase(db, actor, intent)).transactionId, first.transactionId);
       assert.equal(await db.transaction.count({ where: { shopId: fixture.shop.id } }), 1);
     } finally { await deleteFixtureShops([fixture.shop.id]); }
+  });
+
+  test("read-only recovery returns a committed attempt only for its shop, cashier and method", async () => {
+    const first = await createFixture();
+    const other = await createFixture();
+    try {
+      const otherCashier = await db.user.create({ data: { shopId: first.shop.id, name: "Other", email: `${randomUUID()}@example.test`, role: "CASHIER" } });
+      const intent = cashInput(first.product.id);
+      const result = await checkoutWithDatabase(db, {shopId:first.shop.id,userId:first.cashier.id}, intent);
+      const recovered = await findCheckoutAttempt(db, first.shop.id, first.cashier.id, intent.clientRequestId, "CASH");
+      assert.equal(recovered?.id, result.transactionId);
+      assert.equal(recovered?.status, "COMPLETED");
+      assert.equal(await findCheckoutAttempt(db, first.shop.id, otherCashier.id, intent.clientRequestId, "CASH"), null);
+      assert.equal(await findCheckoutAttempt(db, other.shop.id, other.cashier.id, intent.clientRequestId, "CASH"), null);
+      assert.equal(await findCheckoutAttempt(db, first.shop.id, first.cashier.id, intent.clientRequestId, "QRIS"), null);
+      assert.equal(await findCheckoutAttempt(db, first.shop.id, first.cashier.id, randomUUID(), "CASH"), null);
+      assert.equal(await db.transaction.count({where:{shopId:first.shop.id}}), 1);
+    } finally { await deleteFixtureShops([first.shop.id, other.shop.id]); }
   });
 
   test("category removal is scoped to its owning shop and protects active products", async () => {
@@ -256,6 +275,41 @@ if (!databaseUrl) {
         (await db.product.findUniqueOrThrow({ where: { id: fixture.product.id } })).stock,
         1,
       );
+    } finally {
+      await deleteFixtureShops([fixture.shop.id]);
+    }
+  });
+
+
+  test("cash retry after a committed response is lost preserves receipt date, ledger and stock", async () => {
+    const fixture = await createFixture(3);
+    try {
+      const customer = await db.customer.create({ data: { shopId: fixture.shop.id, name: "Pembeli 🎁" } });
+      const actor = { shopId: fixture.shop.id, userId: fixture.cashier.id };
+      const intent = { ...cashInput(fixture.product.id), customerId: customer.id, note: "Titip 🎁" };
+      const beforeMidnight = new Date("2026-12-24T16:59:59.000Z");
+      // The client has sent this intent, but never received the first response.
+      await checkoutWithDatabase(db, actor, intent, beforeMidnight);
+
+      const retry = await submitCheckout(db, actor, intent, false);
+      const stored = await db.transaction.findFirstOrThrow({ where: { shopId: fixture.shop.id, clientRequestId: intent.clientRequestId } });
+      const afterMidnight = new Date("2026-12-24T17:00:00.000Z");
+
+      assert.equal(retry.success, true);
+      assert.equal(retry.status, "COMPLETED");
+      assert.equal(retry.transactionId, stored.id);
+      assert.equal(retry.transactionNumber, "TXN-20261224-0001");
+      assert.equal(stored.businessDate.toISOString(), "2026-12-24T00:00:00.000Z");
+      assert.equal(stored.note, intent.note);
+      assert.equal(await db.transaction.count({ where: { shopId: fixture.shop.id } }), 1);
+      assert.equal(await db.stockMovement.count({ where: { shopId: fixture.shop.id, type: "SALE" } }), 1);
+      assert.equal((await db.product.findUniqueOrThrow({ where: { id: fixture.product.id } })).stock, 2);
+      const updatedCustomer = await db.customer.findUniqueOrThrow({ where: { id: customer.id } });
+      assert.equal(updatedCustomer.loyaltyPoints, 1);
+      assert.equal(updatedCustomer.totalSpent.toString(), "10000");
+
+      const next = await checkoutWithDatabase(db, actor, cashInput(fixture.product.id), afterMidnight);
+      assert.equal(next.transactionNumber, "TXN-20261225-0001");
     } finally {
       await deleteFixtureShops([fixture.shop.id]);
     }

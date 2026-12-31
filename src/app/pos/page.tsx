@@ -1,9 +1,10 @@
+import { createHash } from "node:crypto";
 import { auth } from "@/auth";
 import { getPosCatalog } from "@/server/modules/checkout/pos.repository";
 import { prisma } from "@/server/db";
 import { redirect } from "next/navigation";
 import { POSTerminal } from "@/features/pos";
-import { submitTransaction } from "./actions";
+import { submitTransaction, recoverCheckoutAttempt } from "./actions";
 import { qrisDisabledReason, qrisEnabled, qrisSnapScript, qrisClientKey } from "@/server/config/features";
 import Script from "next/script";
 
@@ -13,6 +14,7 @@ export default async function POSPage() {
   if (session.user.role === "DEVELOPER") redirect("/developer");
 
   const shopId = session.user.shopId;
+  const recoveryScope = createHash("sha256").update(JSON.stringify([shopId, session.user.id])).digest("hex");
 
   const [shop, products, categories, customers] = await getPosCatalog(prisma, shopId);
 
@@ -28,7 +30,10 @@ export default async function POSPage() {
         />
       )}
       <POSTerminal
+      key={recoveryScope}
       submitTransactionAction={submitTransaction}
+      recoverCheckoutAction={recoverCheckoutAttempt}
+      recoveryScope={recoveryScope}
       shop={{ ...shop, taxRate: Number(shop.taxRate) }}
       products={products.map(({ reservedStock, ...product }) => ({
         ...product,
