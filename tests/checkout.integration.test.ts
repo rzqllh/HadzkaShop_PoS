@@ -12,7 +12,7 @@ import { adjustInventory } from "../src/server/modules/inventory/service";
 import { voidCashTransactionWithDatabase } from "../src/server/modules/transactions/void";
 
 import { productsRepository } from "../src/server/modules/products/products.repository";
-import { getPosCatalog } from "../src/server/modules/checkout/pos.repository";
+import { getPosCatalog, findCheckoutAttempt } from "../src/server/modules/checkout/pos.repository";
 import { listTransactions } from "../src/server/modules/transactions/transactions.repository";
 import { customersRepository } from "../src/server/modules/customers/customers.repository";
 import { customersService } from "../src/server/modules/customers/customers.service";
@@ -120,6 +120,24 @@ if (!databaseUrl) {
       assert.equal((await checkoutWithDatabase(db, actor, intent)).transactionId, first.transactionId);
       assert.equal(await db.transaction.count({ where: { shopId: fixture.shop.id } }), 1);
     } finally { await deleteFixtureShops([fixture.shop.id]); }
+  });
+
+  test("read-only recovery returns a committed attempt only for its shop, cashier and method", async () => {
+    const first = await createFixture();
+    const other = await createFixture();
+    try {
+      const otherCashier = await db.user.create({ data: { shopId: first.shop.id, name: "Other", email: `${randomUUID()}@example.test`, role: "CASHIER" } });
+      const intent = cashInput(first.product.id);
+      const result = await checkoutWithDatabase(db, {shopId:first.shop.id,userId:first.cashier.id}, intent);
+      const recovered = await findCheckoutAttempt(db, first.shop.id, first.cashier.id, intent.clientRequestId, "CASH");
+      assert.equal(recovered?.id, result.transactionId);
+      assert.equal(recovered?.status, "COMPLETED");
+      assert.equal(await findCheckoutAttempt(db, first.shop.id, otherCashier.id, intent.clientRequestId, "CASH"), null);
+      assert.equal(await findCheckoutAttempt(db, other.shop.id, other.cashier.id, intent.clientRequestId, "CASH"), null);
+      assert.equal(await findCheckoutAttempt(db, first.shop.id, first.cashier.id, intent.clientRequestId, "QRIS"), null);
+      assert.equal(await findCheckoutAttempt(db, first.shop.id, first.cashier.id, randomUUID(), "CASH"), null);
+      assert.equal(await db.transaction.count({where:{shopId:first.shop.id}}), 1);
+    } finally { await deleteFixtureShops([first.shop.id, other.shop.id]); }
   });
 
   test("category removal is scoped to its owning shop and protects active products", async () => {

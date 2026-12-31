@@ -4,6 +4,7 @@ import { useState, useMemo, useCallback, useTransition, useEffect, useRef } from
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { checkoutOutcome, posPreview } from "../checkout-state";
+import { readRecovery, writeRecovery, clearRecovery, recoveryOutcome, isTerminalRecoveryFailure } from "../checkout-recovery";
 import { MagnifyingGlass, ShoppingCart, Trash, Money, QrCode, WarningCircle, CheckCircle, ArrowRight, SquaresFour, List, X } from "@phosphor-icons/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ProductCard } from "./product-card";
 import { isLowStock, matchesProduct } from "../catalog";
 import { CartLineItem } from "./cart-line-item";
-import type { CheckoutInput, CheckoutActionResult } from "@/types/checkout";
+import type { CheckoutInput, CheckoutActionResult, RecoveryAttempt, RecoveryResult } from "@/types/checkout";
 
 // ── Types ──────────────────────────────────────────────
 type Category = { id: string; name: string };
@@ -52,6 +53,8 @@ type Props = {
   qrisEnabled: boolean;
   qrisDisabledReason: string;
   submitTransactionAction: (input: CheckoutInput) => Promise<CheckoutActionResult>;
+  recoverCheckoutAction: (input: RecoveryAttempt, scope: string) => Promise<RecoveryResult>;
+  recoveryScope: string;
 };
 
 // ── Helpers ────────────────────────────────────────────
@@ -81,6 +84,8 @@ export function POSTerminal({
   qrisEnabled,
   qrisDisabledReason,
   submitTransactionAction,
+  recoverCheckoutAction,
+  recoveryScope,
 }: Props) {
   const router = useRouter();
   // Cart state
@@ -107,6 +112,14 @@ export function POSTerminal({
   const submitLockRef = useRef(false);
   const openedSnapTokenRef = useRef<string | null>(null);
   const paymentSyncRef = useRef(false);
+  const restoredPaymentRef = useRef(false);
+  const recoveryCheckRef = useRef(false);
+  const recheckAfterSubmitRef = useRef(false);
+  const recoveryMountedRef = useRef(false);
+  const recoveryAttemptRef = useRef<RecoveryAttempt | null>(null);
+  const [recoveryState, setRecoveryState] = useState<"checking" | "idle" | "manual" | "missing" | "storage">("checking");
+  const [recoveryReceipt, setRecoveryReceipt] = useState<string | null>(null);
+  const [manualConfirm, setManualConfirm] = useState(false);
 
   // UI state
   const [searchQ, setSearchQ] = useState("");
@@ -119,7 +132,8 @@ export function POSTerminal({
   const [retryOnly, setRetryOnly] = useState(false);
   const [isCheckingPayment, setIsCheckingPayment] = useState(false);
   const paymentPending = Boolean(pendingPayment && ["CREATING_PAYMENT", "PENDING"].includes(pendingPayment.status));
-  const checkoutLocked = isPending || paymentPending || Boolean(txResult?.success) || retryOnly;
+  const recoveryLocked = recoveryState !== "idle";
+  const checkoutLocked = recoveryLocked || isPending || paymentPending || Boolean(txResult?.success) || retryOnly;
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -229,6 +243,14 @@ export function POSTerminal({
     }
   }, [checkoutLocked]);
 
+  const forgetRecovery = useCallback(() => {
+    const expected = recoveryAttemptRef.current;
+    try { if (expected && clearRecovery(window.sessionStorage, recoveryScope, expected)) { recoveryAttemptRef.current = null; return true; } } catch { /* storage may be blocked */ }
+    setRecoveryState("storage");
+    setMobileCartOpen(false);
+    return false;
+  }, [recoveryScope]);
+
   const clearCart = useCallback(() => {
     setCart([]);
     setClearOpen(false);
@@ -246,13 +268,14 @@ export function POSTerminal({
     submitLockRef.current = false;
     setRetryOnly(false);
     openedSnapTokenRef.current = null;
+    restoredPaymentRef.current = false;
   }, []);
 
   useEffect(() => {
     if (!txResult?.success) return;
-    const timer = window.setTimeout(() => { clearCart(); router.refresh(); }, 3000);
+    const timer = window.setTimeout(() => { if (forgetRecovery()) { setRecoveryState("idle"); clearCart(); router.refresh(); } }, 3000);
     return () => window.clearTimeout(timer);
-  }, [txResult?.success, clearCart, router]);
+  }, [txResult?.success, clearCart, forgetRecovery, router]);
 
   const syncPaymentStatus = useCallback(async (transactionId: string) => {
     if (paymentSyncRef.current) return;
@@ -266,6 +289,7 @@ export function POSTerminal({
   const openSnap = useCallback(
     (payment: PendingPayment) => {
       if (
+        restoredPaymentRef.current ||
         !["CREATING_PAYMENT", "PENDING"].includes(payment.status) ||
         !payment.snapToken ||
         !window.snap ||
@@ -318,6 +342,7 @@ export function POSTerminal({
         openSnap(nextPayment);
 
         if (current.status === "COMPLETED") {
+          if (restoredPaymentRef.current) setRecoveryReceipt(pendingPayment.transactionId);
           setTxResult({
             success: true,
             message: "Pembayaran QRIS terverifikasi.",
@@ -326,6 +351,7 @@ export function POSTerminal({
         } else if (
           ["FAILED", "CANCELLED", "EXPIRED", "REFUNDED"].includes(current.status)
         ) {
+          if (forgetRecovery()) setRecoveryState("idle");
           attemptRef.current = null;
           setPaymentMethod("CASH");
           setRetryOnly(false);
@@ -341,11 +367,107 @@ export function POSTerminal({
     }, 3000);
 
     return () => { controller.abort(); window.clearInterval(intervalId); };
-  }, [openSnap, pendingPayment]);
+  }, [openSnap, pendingPayment, forgetRecovery]);
+
+  // Reconcile an opaque attempt before enabling a new sale. Never replay a payment.
+  const restoreCheckout = useCallback(async function restore() {
+    if (!recoveryMountedRef.current || recoveryCheckRef.current) return;
+    recoveryCheckRef.current = true;
+    if (submitLockRef.current) recheckAfterSubmitRef.current = true;
+    setRecoveryState("checking");
+    setManualConfirm(false);
+    setMobileCartOpen(false);
+    try {
+      const stored = readRecovery(window.sessionStorage, recoveryScope);
+      if (stored.kind !== "found") {
+        setRecoveryState(stored.kind === "empty" && !submitLockRef.current ? "idle" : stored.kind === "blocked" ? "storage" : "manual");
+        return;
+      }
+      recoveryAttemptRef.current = stored.attempt;
+      const result = await recoverCheckoutAction(stored.attempt, recoveryScope);
+      if (!recoveryMountedRef.current) return;
+
+      const submitInFlight = submitLockRef.current;
+      const outcome = recoveryOutcome(result, submitInFlight);
+      if (result.kind === "found" && outcome === "pending") {
+        restoredPaymentRef.current = true;
+        setPendingPayment({transactionId:result.transactionId,status:result.status});
+        setPaymentMethod(stored.attempt.paymentMethod);
+        setMobileCartOpen(true);
+        setTxResult(null);
+        setRetryOnly(false);
+        setRecoveryState("idle");
+      } else if (result.kind === "found" && outcome === "complete") {
+        setPendingPayment(null);
+        setRetryOnly(false);
+        setRecoveryReceipt(result.transactionId);
+        setTxResult({success:true,message:"Pembayaran sebelumnya terverifikasi."});
+        setRecoveryState("idle");
+      } else if (outcome === "failed") {
+        if (forgetRecovery()) {
+          clearCart();
+          setTxResult({success:false,message:"Pembayaran sebelumnya tidak selesai."});
+          setRecoveryState("idle");
+          router.refresh();
+        }
+      } else {
+        setRecoveryState(result.kind === "missing" && !submitInFlight ? "missing" : "manual");
+      }
+    } catch {
+      setRecoveryState("manual");
+    } finally {
+      recoveryCheckRef.current = false;
+      if (recheckAfterSubmitRef.current && !submitLockRef.current && recoveryMountedRef.current) {
+        recheckAfterSubmitRef.current = false;
+        void restore();
+      }
+    }
+  }, [recoverCheckoutAction, recoveryScope, forgetRecovery, clearCart, router]);
+
+  useEffect(() => {
+    recoveryMountedRef.current = true;
+    const timer = window.setTimeout(() => void restoreCheckout(), 0);
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      if (submitLockRef.current) recheckAfterSubmitRef.current = true;
+      void restoreCheckout();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      recoveryMountedRef.current = false;
+      window.clearTimeout(timer);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [restoreCheckout]);
+
+  async function finishManualReconciliation() {
+    if (recoveryState !== "missing" || !manualConfirm || recoveryCheckRef.current || submitLockRef.current) return;
+    recoveryCheckRef.current = true;
+    setRecoveryState("checking");
+    setManualConfirm(false);
+    let recheck = false;
+    try {
+      const stored = readRecovery(window.sessionStorage, recoveryScope);
+      if (stored.kind !== "found") { setRecoveryState("storage"); return; }
+      recoveryAttemptRef.current = stored.attempt;
+      const result = await recoverCheckoutAction(stored.attempt, recoveryScope);
+      if (!recoveryMountedRef.current) return;
+      if (result.kind === "found") { recheck = true; return; }
+      if (result.kind !== "missing") { setRecoveryState("manual"); return; }
+      if (!forgetRecovery()) return;
+      clearCart();
+      setRecoveryState("idle");
+      router.refresh();
+    } catch { setRecoveryState("manual"); }
+    finally {
+      recoveryCheckRef.current = false;
+      if (recheck) void restoreCheckout();
+    }
+  }
 
   // Submit transaction
   function handleSubmit(method: PaymentMethod) {
-    if (submitLockRef.current || isPending || paymentPending || txResult?.success || cart.length === 0) return;
+    if (recoveryLocked || submitLockRef.current || isPending || paymentPending || txResult?.success || cart.length === 0) return;
     if (retryOnly && attemptRef.current?.paymentMethod !== method) return;
     if (!retryOnly && method === "CASH" && cashTenderedNum < total) return;
     submitLockRef.current = true;
@@ -361,6 +483,16 @@ export function POSTerminal({
       note,
       customerId: selectedCustomerId !== "none" ? selectedCustomerId : undefined,
     };
+    try {
+      if (!writeRecovery(window.sessionStorage, recoveryScope, input)) throw new Error("recovery storage unavailable");
+    } catch {
+      submitLockRef.current = false;
+      setRecoveryState("storage");
+      setMobileCartOpen(false);
+      return;
+    }
+    recoveryAttemptRef.current = {clientRequestId:input.clientRequestId,paymentMethod:input.paymentMethod};
+    setRecoveryReceipt(null);
     attemptRef.current = input;
     startTransition(async () => {
       try {
@@ -379,6 +511,13 @@ export function POSTerminal({
           setRetryOnly(true);
           setTxResult({ success: false, message: "Status pembayaran belum diketahui. Jangan terima pembayaran lagi. Gunakan tombol coba lagi untuk memeriksa transaksi yang sama." });
         } else {
+          if (!isTerminalRecoveryFailure(result.status)) {
+            setRecoveryState("manual");
+            setMobileCartOpen(false);
+            setTxResult({success:false,message:result.message});
+            return;
+          }
+          forgetRecovery();
           attemptRef.current = null;
           setPaymentMethod("CASH");
           openedSnapTokenRef.current = null;
@@ -391,6 +530,10 @@ export function POSTerminal({
         setTxResult({ success: false, message: "Status pembayaran belum diketahui. Jangan terima pembayaran lagi. Gunakan tombol coba lagi untuk memeriksa transaksi yang sama." });
       } finally {
         submitLockRef.current = false;
+        if (recheckAfterSubmitRef.current && !recoveryCheckRef.current && recoveryMountedRef.current) {
+          recheckAfterSubmitRef.current = false;
+          void restoreCheckout();
+        }
       }
     });
   }
@@ -433,6 +576,20 @@ export function POSTerminal({
         </div>
       </header>
 
+      {recoveryState !== "idle" && (
+        <section role="alert" className="mx-4 my-3 rounded-lg border border-border bg-card p-4">
+          <p className="font-semibold">{recoveryState === "checking" ? "Memeriksa transaksi sebelumnya…" : "Transaksi sebelumnya perlu diperiksa"}</p>
+          {recoveryState !== "checking" && <>
+            <p className="mt-1 text-sm">Jangan terima pembayaran baru sebelum status sebelumnya dipastikan. Jika pemeriksaan tertahan, muat ulang halaman dan periksa kembali.</p>
+            <Button className="mt-3" variant="outline" onClick={() => void restoreCheckout()}>Periksa lagi</Button>
+            {recoveryState === "missing" && <>
+              <label className="mt-3 flex items-start gap-2 text-sm"><input type="checkbox" checked={manualConfirm} onChange={e=>setManualConfirm(e.target.checked)} />Saya sudah memeriksa riwayat dan uang yang diterima bersama penanggung jawab. Tidak ada pembayaran sebelumnya yang belum tercatat atau transaksi yang masih berjalan.</label>
+              <Button className="mt-2" disabled={!manualConfirm} onClick={finishManualReconciliation}>Selesai rekonsiliasi</Button>
+            </>}
+          </>}
+        </section>
+      )}
+      {recoveryReceipt && <div role="status" className="mx-4 my-3 text-sm">Pembayaran sebelumnya terverifikasi. <Link className="underline" href={`/receipt/${recoveryReceipt}`}>Lihat struk</Link></div>}
       {/* Two-panel body */}
       <div className="pos-layout">
         {/* ── LEFT: Product Panel ────────────────────── */}
@@ -709,7 +866,7 @@ export function POSTerminal({
                   <Button
                     size="lg"
                     onClick={() => handleSubmit("CASH")}
-                    disabled={isPending || paymentPending || Boolean(txResult?.success) || cart.length === 0 || (retryOnly ? paymentMethod !== "CASH" : cashTenderedNum < total)}
+                    disabled={recoveryLocked || isPending || paymentPending || Boolean(txResult?.success) || cart.length === 0 || (retryOnly ? paymentMethod !== "CASH" : cashTenderedNum < total)}
                     className="h-auto min-h-12 whitespace-normal text-sm font-bold bg-success text-success-foreground hover:bg-success/90 shadow-sm transition-all hover:-translate-y-[1px] active:translate-y-[1px]"
                   >
                     <Money size={20} aria-hidden="true" className="max-sm:hidden" />
@@ -718,7 +875,7 @@ export function POSTerminal({
                   <Button
                     size="lg"
                     onClick={() => handleSubmit("QRIS")}
-                    disabled={!qrisEnabled || isPending || paymentPending || Boolean(txResult?.success) || cart.length === 0 || (retryOnly && paymentMethod !== "QRIS")}
+                    disabled={recoveryLocked || !qrisEnabled || isPending || paymentPending || Boolean(txResult?.success) || cart.length === 0 || (retryOnly && paymentMethod !== "QRIS")}
                     title={!qrisEnabled ? qrisDisabledReason : undefined}
                     className="h-auto min-h-12 whitespace-normal text-sm font-bold shadow-sm transition-all hover:-translate-y-[1px] active:translate-y-[1px]"
                   >

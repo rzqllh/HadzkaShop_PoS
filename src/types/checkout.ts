@@ -50,3 +50,6 @@ export type CheckoutActionResult = {
   snapToken?: string;
   retryRequired?: boolean;
 };
+
+export type RecoveryAttempt = { clientRequestId: string; paymentMethod: "CASH" | "QRIS" };
+export type RecoveryResult = {kind:"missing"|"unavailable"} | {kind:"found"; transactionId:string; status:string};
